@@ -914,4 +914,8 @@ Route::middleware(['auth'])->group(function () {
     Route::any('reports/categorywiseassets', [ReportsController::class, 'categorywiseassets'])->name('reports.categorywiseassets');
 
     Route::any('reports/typewiseassets', [ReportsController::class, 'typewiseassets'])->name('reports.typewiseassets');
+
+    // Master Data Import
+    Route::get('/master-data-import', [\App\Http\Controllers\MasterDataImportController::class, 'index'])->name('master-import.index');
+    Route::post('/master-data-import', [\App\Http\Controllers\MasterDataImportController::class, 'import'])->name('master-import.upload');
 });

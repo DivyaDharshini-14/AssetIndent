@@ -224,7 +224,8 @@
         "department",
         "designation",
         "vendor",
-        "item-masters.index"
+        "item-masters.index",
+        "master-import.index"
       ],
       "submenu": [
         {
@@ -275,6 +276,12 @@
           "slug": "item-masters.index",
           "icon": "menu-icon icon-base bx bx-box",
           "permission": "item.view"
+        },
+        {
+          "url": "/master-data-import",
+          "name": "Master Data Import",
+          "slug": "master-import.index",
+          "icon": "menu-icon icon-base bx bx-cloud-upload"
         }
       ]
     },
