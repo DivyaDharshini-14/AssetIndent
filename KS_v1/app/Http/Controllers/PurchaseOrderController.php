@@ -513,6 +513,8 @@ class PurchaseOrderController extends Controller
             'currency' => 'nullable|string|max:10',
             'tax' => 'nullable|numeric|min:0',
             'shipping' => 'nullable|numeric|min:0',
+            'misc_charges' => 'nullable|numeric|min:0',
+            'misc_charges_note' => 'nullable|string|max:255',
             'discount' => 'nullable|numeric|min:0',
             'remarks' => 'nullable|string|max:2000',
             'items' => 'array',

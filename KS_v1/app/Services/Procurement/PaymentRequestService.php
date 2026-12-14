@@ -53,7 +53,7 @@ class PaymentRequestService
             }
 
             // Check minimum advance payment percentage requirement
-            $grandTotal = (float) $locked->grand_total;
+            $grandTotal = $locked->orderTotalAmount();
             $minPercentage = (float) $locked->minimum_advance_payment_percentage;
             if ($grandTotal > 0 && $minPercentage > 0) {
                 $minRequiredAmount = round(($grandTotal * $minPercentage) / 100, 2);

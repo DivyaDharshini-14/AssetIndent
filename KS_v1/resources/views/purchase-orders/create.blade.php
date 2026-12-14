@@ -353,6 +353,60 @@
         <div id="items-empty" class="text-center text-muted py-4">Add assets to this purchase order.</div>
     </div>
 
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">Miscellaneous Charges & Order Totals</h5>
+        </div>
+        <div class="card-body">
+            <div class="row g-3 align-items-start">
+                <div class="col-md-4">
+                    <label class="form-label" for="misc_charges">Miscellaneous Charges</label>
+                    <input type="number"
+                           step="0.01"
+                           min="0"
+                           name="misc_charges"
+                           id="misc_charges"
+                           class="form-control @error('misc_charges') is-invalid @enderror"
+                           value="{{ old('misc_charges', $isEdit ? (float) ($purchaseOrder->misc_charges ?? 0) : 0) }}"
+                           placeholder="0.00">
+                    <small class="text-muted">Not taxed by default</small>
+                    @error('misc_charges')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="misc_charges_note">Description / Note</label>
+                    <input type="text"
+                           maxlength="255"
+                           name="misc_charges_note"
+                           id="misc_charges_note"
+                           class="form-control @error('misc_charges_note') is-invalid @enderror"
+                           value="{{ old('misc_charges_note', $isEdit ? ($purchaseOrder->misc_charges_note ?? '') : '') }}"
+                           placeholder="e.g. Shipping + installation">
+                    @error('misc_charges_note')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-md-4">
+                    <div class="border rounded p-3 bg-light">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Items Total (incl. Tax):</span>
+                            <strong id="live-items-total">₹0.00</strong>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Total Item Tax (GST):</span>
+                            <span id="live-total-gst">₹0.00</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-muted">Miscellaneous Charges:</span>
+                            <span id="live-misc-charges">₹0.00</span>
+                        </div>
+                        <div class="d-flex justify-content-between border-top pt-2">
+                            <span class="fw-bold">Grand Total:</span>
+                            <strong class="text-primary fs-5" id="live-grand-total">₹0.00</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
 
 
     <div class="d-flex flex-wrap gap-2">
@@ -979,30 +1033,40 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function recalculatePoSummary() {
         const tbody = document.getElementById('po-summary-tbody');
-        if (!tbody) return;
-        
         const itemCards = document.querySelectorAll('#items-container .po-item-block');
         const intra = isIntraState();
+        const miscEl = document.getElementById('misc_charges');
+        const miscCharges = Math.round(Math.max(0, parseFloat(miscEl?.value || 0) || 0) * 100) / 100;
 
         document.querySelectorAll('.col-cgst, .col-sgst, .row-cgst, .row-sgst').forEach(el => el.style.display = intra ? '' : 'none');
         document.querySelectorAll('.col-igst, .row-igst').forEach(el => el.style.display = intra ? 'none' : '');
 
         if (itemCards.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="16" class="text-center text-muted py-3">No items added yet.</td></tr>';
-            document.getElementById('summary-total-qty').textContent = '0';
-            document.getElementById('summary-sub-total').textContent = formatCurr(0);
-            document.getElementById('summary-total-discount').textContent = '-' + formatCurr(0);
-            document.getElementById('summary-taxable').textContent = formatCurr(0);
-            document.getElementById('summary-cgst').textContent = formatCurr(0);
-            document.getElementById('summary-sgst').textContent = formatCurr(0);
-            document.getElementById('summary-igst').textContent = formatCurr(0);
-            document.getElementById('summary-grand-total').textContent = formatCurr(0);
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="16" class="text-center text-muted py-3">No items added yet.</td></tr>';
+                document.getElementById('summary-total-qty').textContent = '0';
+                document.getElementById('summary-sub-total').textContent = formatCurr(0);
+                document.getElementById('summary-total-discount').textContent = '-' + formatCurr(0);
+                document.getElementById('summary-taxable').textContent = formatCurr(0);
+                document.getElementById('summary-cgst').textContent = formatCurr(0);
+                document.getElementById('summary-sgst').textContent = formatCurr(0);
+                document.getElementById('summary-igst').textContent = formatCurr(0);
+                document.getElementById('summary-grand-total').textContent = formatCurr(miscCharges);
+            }
+            const liveItemsEl = document.getElementById('live-items-total');
+            const liveGstEl = document.getElementById('live-total-gst');
+            const liveMiscEl = document.getElementById('live-misc-charges');
+            const liveGrandEl = document.getElementById('live-grand-total');
+            if (liveItemsEl) liveItemsEl.textContent = formatCurr(0);
+            if (liveGstEl) liveGstEl.textContent = formatCurr(0);
+            if (liveMiscEl) liveMiscEl.textContent = formatCurr(miscCharges);
+            if (liveGrandEl) liveGrandEl.textContent = formatCurr(miscCharges);
             return;
         }
 
         let html = '';
         let totalQty = 0, subTotal = 0, totalDiscount = 0, taxableTotal = 0;
-        let totalCgst = 0, totalSgst = 0, totalIgst = 0, grandTotal = 0;
+        let totalCgst = 0, totalSgst = 0, totalIgst = 0, itemsGrandTotal = 0;
 
         itemCards.forEach((card, idx) => {
             const name = card.querySelector('.field-item-name')?.value || '—';
@@ -1044,7 +1108,7 @@ document.addEventListener('DOMContentLoaded', function () {
             totalCgst += cgstAmt;
             totalSgst += sgstAmt;
             totalIgst += igstAmt;
-            grandTotal += lineTotal;
+            itemsGrandTotal += lineTotal;
 
             html += `<tr>
                 <td>${idx + 1}</td>
@@ -1064,15 +1128,29 @@ document.addEventListener('DOMContentLoaded', function () {
             </tr>`;
         });
 
-        tbody.innerHTML = html;
-        document.getElementById('summary-total-qty').textContent = totalQty;
-        document.getElementById('summary-sub-total').textContent = formatCurr(subTotal);
-        document.getElementById('summary-total-discount').textContent = '-' + formatCurr(totalDiscount);
-        document.getElementById('summary-taxable').textContent = formatCurr(taxableTotal);
-        document.getElementById('summary-cgst').textContent = formatCurr(totalCgst);
-        document.getElementById('summary-sgst').textContent = formatCurr(totalSgst);
-        document.getElementById('summary-igst').textContent = formatCurr(totalIgst);
-        document.getElementById('summary-grand-total').textContent = formatCurr(grandTotal);
+        const totalGst = Math.round((totalCgst + totalSgst + totalIgst) * 100) / 100;
+        const grandTotal = Math.round((itemsGrandTotal + miscCharges) * 100) / 100;
+
+        if (tbody) {
+            tbody.innerHTML = html;
+            document.getElementById('summary-total-qty').textContent = totalQty;
+            document.getElementById('summary-sub-total').textContent = formatCurr(subTotal);
+            document.getElementById('summary-total-discount').textContent = '-' + formatCurr(totalDiscount);
+            document.getElementById('summary-taxable').textContent = formatCurr(taxableTotal);
+            document.getElementById('summary-cgst').textContent = formatCurr(totalCgst);
+            document.getElementById('summary-sgst').textContent = formatCurr(totalSgst);
+            document.getElementById('summary-igst').textContent = formatCurr(totalIgst);
+            document.getElementById('summary-grand-total').textContent = formatCurr(grandTotal);
+        }
+
+        const liveItemsEl = document.getElementById('live-items-total');
+        const liveGstEl = document.getElementById('live-total-gst');
+        const liveMiscEl = document.getElementById('live-misc-charges');
+        const liveGrandEl = document.getElementById('live-grand-total');
+        if (liveItemsEl) liveItemsEl.textContent = formatCurr(itemsGrandTotal);
+        if (liveGstEl) liveGstEl.textContent = formatCurr(totalGst);
+        if (liveMiscEl) liveMiscEl.textContent = formatCurr(miscCharges);
+        if (liveGrandEl) liveGrandEl.textContent = formatCurr(grandTotal);
     }
 
     function updateSupplierDetails() {
@@ -1349,6 +1427,11 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         itemsContainer.addEventListener('input', function () { recalculatePoSummary(); });
         itemsContainer.addEventListener('change', function () { recalculatePoSummary(); });
+        const miscChargesInput = document.getElementById('misc_charges');
+        if (miscChargesInput) {
+            miscChargesInput.addEventListener('input', function () { recalculatePoSummary(); });
+            miscChargesInput.addEventListener('change', function () { recalculatePoSummary(); });
+        }
     }
 
     if (poForm) {

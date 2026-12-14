@@ -204,7 +204,18 @@
             @else
                 <tr><th>Total IGST:</th><td>₹{{ number_format($totIgst, 2) }}</td></tr>
             @endif
-            <tr class="grand-total"><th>Grand Total:</th><td>₹{{ number_format($purchaseOrder->grand_total ?: $totGrand, 2) }}</td></tr>
+            @if ((float) ($purchaseOrder->misc_charges ?? 0) > 0)
+                <tr>
+                    <th>
+                        Miscellaneous Charges
+                        @if ($purchaseOrder->misc_charges_note)
+                            ({{ $purchaseOrder->misc_charges_note }})
+                        @endif:
+                    </th>
+                    <td>₹{{ number_format((float) $purchaseOrder->misc_charges, 2) }}</td>
+                </tr>
+            @endif
+            <tr class="grand-total"><th>Grand Total:</th><td>₹{{ number_format($purchaseOrder->grand_total ?: ($totGrand + (float) ($purchaseOrder->misc_charges ?? 0)), 2) }}</td></tr>
         </table>
     </div>
     <div class="clear"></div>

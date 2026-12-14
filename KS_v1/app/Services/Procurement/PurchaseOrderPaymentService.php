@@ -50,7 +50,7 @@ class PurchaseOrderPaymentService
 
             $isFirstPayment = $locked->payments()->count() === 0;
             $minPercentage = (float) $locked->minimum_advance_payment_percentage;
-            $grandTotal = (float) $locked->grand_total;
+            $grandTotal = $locked->orderTotalAmount();
             
             if ($isFirstPayment && $minPercentage > 0 && $grandTotal > 0) {
                 $minRequiredAmount = round(($grandTotal * $minPercentage) / 100, 2);
