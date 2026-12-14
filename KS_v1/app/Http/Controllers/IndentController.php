@@ -241,7 +241,7 @@ class IndentController extends Controller
             'asset_type' => $this->suggestAssetTypeValues($q, $limit),
             'quantity' => $this->suggestQuantityValues($q, $limit),
             'store' => $this->suggestStoreValues($q, $limit),
-            'all_store' => $this->suggestAllStoreValues($q, $limit),
+            'all_store' => $this->suggestAllStoreValues($q, $limit, (int) $request->query('exclude_id', 0) ?: null),
             'priority' => $this->suggestPriorityValues($q, $limit),
             'tag' => $this->suggestTagValues($q, $limit),
             'purpose' => $this->suggestPurposeValues($q, $limit),
@@ -620,7 +620,7 @@ class IndentController extends Controller
         $data = $request->validate([
             'department_id' => ['nullable', 'integer', $departmentRule],
             'from_store_id' => ['required', 'integer', $departmentRule],
-            'to_store_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'to_store_id' => ['nullable', 'integer', 'exists:departments,id', 'different:from_store_id'],
             'item_category_id' => ['nullable', 'integer', 'exists:asset_categories,id'],
             'priority' => 'required|in:Low,Medium,High,Urgent',
             'is_urgent' => 'nullable|boolean',
@@ -761,6 +761,7 @@ class IndentController extends Controller
     private function suggestStoreValues(string $q, int $limit)
     {
         return Department::visibleToUser(Auth::user())
+            ->active()
             ->when($q !== '', fn ($query) => $query->where('department_name', 'like', "%{$q}%"))
             ->orderBy('department_name')
             ->limit($limit)
@@ -772,10 +773,11 @@ class IndentController extends Controller
             ]);
     }
 
-    private function suggestAllStoreValues(string $q, int $limit)
+    private function suggestAllStoreValues(string $q, int $limit, ?int $excludeId = null)
     {
         return Department::query()
             ->active()
+            ->when($excludeId !== null && $excludeId > 0, fn ($query) => $query->where('id', '!=', $excludeId))
             ->when($q !== '', fn ($query) => $query->where('department_name', 'like', "%{$q}%"))
             ->orderBy('department_name')
             ->limit($limit)
