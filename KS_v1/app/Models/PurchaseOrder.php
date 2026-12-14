@@ -37,6 +37,8 @@ class PurchaseOrder extends Model
         'discount',
         'discount_type',
         'shipping',
+        'misc_charges',
+        'misc_charges_note',
         'total_quantity',
         'sub_total',
         'total_discount',
@@ -66,6 +68,7 @@ class PurchaseOrder extends Model
         'tax' => 'decimal:2',
         'discount' => 'decimal:2',
         'shipping' => 'decimal:2',
+        'misc_charges' => 'decimal:2',
         'total_quantity' => 'integer',
         'sub_total' => 'decimal:2',
         'total_discount' => 'decimal:2',
@@ -295,9 +298,52 @@ class PurchaseOrder extends Model
         return $this->paymentRequests()->where('status', '!=', PaymentRequest::STATUS_REJECTED)->first();
     }
 
+    /**
+     * Single source of truth for PO grand total calculation.
+     * Misc charges are NOT taxed by default; adjust $miscTaxable here if tax is applied later.
+     */
+    public static function computeGrandTotal(
+        float $itemsTotal,
+        float $tax = 0,
+        float $shipping = 0,
+        float $discount = 0,
+        string $discountType = '',
+        float $miscCharges = 0,
+    ): float {
+        $baseTotal = $itemsTotal + $tax + $shipping;
+        $discountAmount = 0.0;
+        if ($discount > 0) {
+            $discountAmount = match (strtolower($discountType)) {
+                'percentage', 'percent', '%' => ($baseTotal * $discount) / 100,
+                default => $discount,
+            };
+        }
+
+        // Misc charges are untaxed by default (change this single line to apply tax later).
+        $miscTotal = max(0, $miscCharges);
+
+        return max(0, round($baseTotal - $discountAmount + $miscTotal, 2));
+    }
+
+    public function getComputedGrandTotalAttribute(): float
+    {
+        $itemsTotal = $this->relationLoaded('items')
+            ? (float) $this->items->sum('total')
+            : (float) $this->items()->sum('total');
+
+        return self::computeGrandTotal(
+            $itemsTotal,
+            (float) ($this->tax ?? 0),
+            (float) ($this->shipping ?? 0),
+            (float) ($this->discount ?? 0),
+            (string) ($this->discount_type ?? ''),
+            (float) ($this->misc_charges ?? 0),
+        );
+    }
+
     public function orderTotalAmount(): float
     {
-        return round((float) $this->grand_total, 2);
+        return round((float) ($this->grand_total ?: $this->computed_grand_total), 2);
     }
 
     public function paidAmount(): float

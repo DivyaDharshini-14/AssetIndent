@@ -34,6 +34,10 @@ class StorePurchaseOrderRequest extends FormRequest
             }
             $this->merge(['items' => $items]);
         }
+
+        if ($this->input('misc_charges') === null || $this->input('misc_charges') === '') {
+            $this->merge(['misc_charges' => 0]);
+        }
     }
 
     public function rules(): array
@@ -58,6 +62,8 @@ class StorePurchaseOrderRequest extends FormRequest
             'currency' => ['nullable', 'string', 'max:10'],
             'tax' => ['nullable', 'numeric', 'min:0'],
             'shipping' => ['nullable', 'numeric', 'min:0'],
+            'misc_charges' => ['nullable', 'numeric', 'min:0'],
+            'misc_charges_note' => ['nullable', 'string', 'max:255'],
             'discount' => ['nullable', 'numeric', 'min:0'],
             'discount_type' => ['nullable', 'string', 'max:20'],
             'payment_terms' => ['nullable', 'string', 'max:1000'],

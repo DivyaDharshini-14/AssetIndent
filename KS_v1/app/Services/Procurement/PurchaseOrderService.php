@@ -81,6 +81,10 @@ class PurchaseOrderService
 
             $tax = (float) ($overrides['tax'] ?? $lockedQuotation->tax ?? 0);
             $shipping = (float) ($overrides['shipping'] ?? $lockedQuotation->shipping ?? 0);
+            $miscCharges = max(0, (float) ($overrides['misc_charges'] ?? 0));
+            $miscChargesNote = isset($overrides['misc_charges_note']) && trim((string) $overrides['misc_charges_note']) !== ''
+                ? trim((string) $overrides['misc_charges_note'])
+                : null;
             $discount = (float) ($overrides['discount'] ?? 0);
             $discountType = (string) ($overrides['discount_type'] ?? null);
 
@@ -117,6 +121,8 @@ class PurchaseOrderService
                     'discount' => $discount,
                     'discount_type' => $discountType,
                     'shipping' => $shipping,
+                    'misc_charges' => $miscCharges,
+                    'misc_charges_note' => $miscChargesNote,
                     'grand_total' => 0,
                     // Accepted = ready for store / GRN receipt
                     'status' => PurchaseOrderStatus::Accepted,
@@ -137,16 +143,26 @@ class PurchaseOrderService
             $lineTotal = $this->createPoItems($po, $lockedQuotation, (array) ($overrides['items'] ?? []), $scale);
 
             $baseTotal = $lineTotal + $tax + $shipping;
-            $discountAmount = match (strtolower($discountType)) {
-                'percentage', 'percent', '%' => ($baseTotal * max(0, $discount)) / 100,
-                default => $discount,
-            };
+            $discountAmount = $this->discountAmount($baseTotal, $discount, $discountType);
+            $grandTotal = PurchaseOrder::computeGrandTotal(
+                $lineTotal,
+                $tax,
+                $shipping,
+                $discount,
+                $discountType,
+                $miscCharges
+            );
 
-            $grandTotal = $baseTotal - $discountAmount;
-
-            // If negotiated total exists and no discount override, pin grand total to negotiated amount.
+            // If negotiated total exists and no discount override, pin base total to negotiated amount + misc charges.
             if ($lockedQuotation->hasNegotiatedPrice() && $discountAmount <= 0.00001) {
-                $grandTotal = $effectiveTotal;
+                $grandTotal = PurchaseOrder::computeGrandTotal(
+                    $effectiveTotal,
+                    0,
+                    0,
+                    0,
+                    '',
+                    $miscCharges
+                );
             }
 
             $po->update(['grand_total' => max(0, $grandTotal)]);
@@ -264,6 +280,10 @@ class PurchaseOrderService
                 'discount' => (float) ($data['discount'] ?? 0),
                 'discount_type' => $data['discount_type'] ?? null,
                 'shipping' => (float) ($data['shipping'] ?? 0),
+                'misc_charges' => max(0, (float) ($data['misc_charges'] ?? 0)),
+                'misc_charges_note' => isset($data['misc_charges_note']) && trim((string) $data['misc_charges_note']) !== ''
+                    ? trim((string) $data['misc_charges_note'])
+                    : null,
                 'grand_total' => 0,
                 // Always save as Draft; approval workflow is started by PurchaseOrderApprovalService::submit.
                 'status' => $status,
@@ -280,12 +300,13 @@ class PurchaseOrderService
             ]);
 
             $itemsTotal = $this->createModulePoItems($po, $data['items'], $indent, $source);
-            $grandTotal = $this->calculateGrandTotal(
+            $grandTotal = PurchaseOrder::computeGrandTotal(
                 $itemsTotal,
                 (float) ($data['tax'] ?? 0),
                 (float) ($data['shipping'] ?? 0),
                 (float) ($data['discount'] ?? 0),
-                (string) ($data['discount_type'] ?? '')
+                (string) ($data['discount_type'] ?? ''),
+                (float) ($data['misc_charges'] ?? 0)
             );
 
             $po->update(['grand_total' => max(0, $grandTotal)]);
@@ -463,6 +484,10 @@ class PurchaseOrderService
                 'discount' => (float) ($data['discount'] ?? 0),
                 'discount_type' => $data['discount_type'] ?? null,
                 'shipping' => (float) ($data['shipping'] ?? 0),
+                'misc_charges' => max(0, (float) ($data['misc_charges'] ?? 0)),
+                'misc_charges_note' => isset($data['misc_charges_note']) && trim((string) $data['misc_charges_note']) !== ''
+                    ? trim((string) $data['misc_charges_note'])
+                    : null,
                 'remarks' => $data['remarks'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 // CAPEX / OPEX classification
@@ -475,12 +500,13 @@ class PurchaseOrderService
             $locked->items()->delete();
 
             $itemsTotal = $this->createModulePoItems($locked, $data['items'], $indent, $source);
-            $grandTotal = $this->calculateGrandTotal(
+            $grandTotal = PurchaseOrder::computeGrandTotal(
                 $itemsTotal,
                 (float) ($data['tax'] ?? 0),
                 (float) ($data['shipping'] ?? 0),
                 (float) ($data['discount'] ?? 0),
-                (string) ($data['discount_type'] ?? '')
+                (string) ($data['discount_type'] ?? ''),
+                (float) ($data['misc_charges'] ?? 0)
             );
 
             $locked->update(['grand_total' => max(0, $grandTotal)]);
@@ -838,22 +864,17 @@ class PurchaseOrderService
             'total_cgst' => round($totalCgst, 2),
             'total_sgst' => round($totalSgst, 2),
             'total_igst' => round($totalIgst, 2),
-            'grand_total' => round($total + (float) ($po->shipping ?? 0), 2),
+            'grand_total' => PurchaseOrder::computeGrandTotal(
+                $total,
+                (float) ($po->tax ?? 0),
+                (float) ($po->shipping ?? 0),
+                (float) ($po->discount ?? 0),
+                (string) ($po->discount_type ?? ''),
+                (float) ($po->misc_charges ?? 0)
+            ),
         ]);
 
         return $total;
-    }
-
-    private function calculateGrandTotal(
-        float $itemsTotal,
-        float $tax,
-        float $shipping,
-        float $discount,
-        string $discountType,
-    ): float {
-        $baseTotal = $itemsTotal + $tax + $shipping;
-
-        return $baseTotal - $this->discountAmount($baseTotal, $discount, $discountType);
     }
 
     private function discountAmount(float $base, float $discount, string $discountType): float

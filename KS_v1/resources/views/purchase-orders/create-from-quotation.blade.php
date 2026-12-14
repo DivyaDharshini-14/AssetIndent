@@ -138,6 +138,15 @@
                     <small class="text-muted">Auto-filled from quotation{{ $quotation->hasNegotiatedPrice() ? ' (scaled to negotiated)' : '' }}</small>
                 </div>
                 <div class="col-md-4">
+                    <label class="form-label">Miscellaneous Charges</label>
+                    <input type="number" step="0.01" min="0" name="misc_charges" value="{{ old('misc_charges', 0) }}" class="form-control">
+                    <small class="text-muted">Not taxed by default</small>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Miscellaneous Note</label>
+                    <input type="text" maxlength="255" name="misc_charges_note" value="{{ old('misc_charges_note') }}" class="form-control" placeholder="e.g. Shipping + installation">
+                </div>
+                <div class="col-md-4">
                     <label class="form-label">Discount Type</label>
                     <select name="discount_type" class="form-select">
                         <option value="percentage" {{ old('discount_type', 'percentage') === 'percentage' ? 'selected' : '' }}>Percentage</option>

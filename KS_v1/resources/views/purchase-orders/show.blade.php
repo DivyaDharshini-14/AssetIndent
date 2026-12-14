@@ -387,6 +387,17 @@
                     <strong>{{ number_format((float) $purchaseOrder->shipping, 2) }} {{ $purchaseOrder->currency ?? 'INR' }}</strong>
                 </div>
                 @endif
+                @if ((float) ($purchaseOrder->misc_charges ?? 0) > 0)
+                <div class="col-md-4">
+                    <small class="text-muted d-block">
+                        Miscellaneous Charges
+                        @if ($purchaseOrder->misc_charges_note)
+                            ({{ $purchaseOrder->misc_charges_note }})
+                        @endif
+                    </small>
+                    <strong>{{ number_format((float) $purchaseOrder->misc_charges, 2) }} {{ $purchaseOrder->currency ?? 'INR' }}</strong>
+                </div>
+                @endif
                 @if ((float) $purchaseOrder->discount > 0)
                 <div class="col-md-4">
                     <small class="text-muted d-block">Order Discount</small>
@@ -507,7 +518,18 @@
                         @else
                             <tr><th class="text-end">Total IGST:</th><td class="text-end fw-bold">₹{{ number_format($totIgst, 2) }}</td></tr>
                         @endif
-                        <tr class="border-top"><th class="text-end fs-5">Grand Total:</th><td class="text-end fs-5 fw-bold text-primary">₹{{ number_format($purchaseOrder->grand_total ?: $totGrand, 2) }}</td></tr>
+                        @if ((float) ($purchaseOrder->misc_charges ?? 0) > 0)
+                            <tr>
+                                <th class="text-end">
+                                    Miscellaneous Charges
+                                    @if ($purchaseOrder->misc_charges_note)
+                                        <small class="text-muted fw-normal">({{ $purchaseOrder->misc_charges_note }})</small>
+                                    @endif:
+                                </th>
+                                <td class="text-end fw-bold">₹{{ number_format((float) $purchaseOrder->misc_charges, 2) }}</td>
+                            </tr>
+                        @endif
+                        <tr class="border-top"><th class="text-end fs-5">Grand Total:</th><td class="text-end fs-5 fw-bold text-primary">₹{{ number_format($purchaseOrder->grand_total ?: ($totGrand + (float) ($purchaseOrder->misc_charges ?? 0)), 2) }}</td></tr>
                     </tbody>
                 </table>
             </div>

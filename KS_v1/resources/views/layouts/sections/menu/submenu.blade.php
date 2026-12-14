@@ -25,6 +25,10 @@
   };
 
   $menuChildVisible = function ($child) use ($menuUser, $menuCan, $menuIsSuperAdmin): bool {
+      if (($child->slug ?? null) === 'master-import.index' && ! config('app.show_master_data_import', false)) {
+          return false;
+      }
+
       if (! $menuUser) {
           return false;
       }
@@ -54,6 +58,10 @@
 <ul class="menu-sub">
   @if (isset($menu))
     @foreach ($menu as $submenu)
+      @if (($submenu->slug ?? null) === 'master-import.index' && ! config('app.show_master_data_import', false))
+        @continue
+      @endif
+
       @php
         $canView = false;
 
