@@ -978,12 +978,17 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshRemoveButtons();
     syncPlusButtons();
 
-    function wireHeaderField(displayEl, hiddenEl, field, onSelect) {
+    function wireHeaderField(displayEl, hiddenEl, field, onSelect, extraQueryFn) {
         if (!displayEl) return;
         initSuggestions(displayEl, {
             emptyText: 'No matches found',
             buildUrl: function (term) {
-                return fieldSuggestUrl + '?field=' + encodeURIComponent(field) + '&q=' + encodeURIComponent(term || '') + '&limit=20';
+                let url = fieldSuggestUrl + '?field=' + encodeURIComponent(field) + '&q=' + encodeURIComponent(term || '') + '&limit=20';
+                if (typeof extraQueryFn === 'function') {
+                    const extra = extraQueryFn();
+                    if (extra) url += extra;
+                }
+                return url;
             },
             onSelect: function (item) {
                 if (typeof onSelect === 'function') {
@@ -1015,11 +1020,18 @@ document.addEventListener('DOMContentLoaded', function () {
         fromStoreHidden.value = item.value || '';
         fromStoreDisplay.value = item.label || '';
         if (deptMirror) deptMirror.value = item.value || '';
+        if (toStoreHidden && toStoreDisplay && toStoreHidden.value && String(toStoreHidden.value) === String(fromStoreHidden.value)) {
+            toStoreHidden.value = '';
+            toStoreDisplay.value = '';
+        }
     });
 
     wireHeaderField(toStoreDisplay, toStoreHidden, 'all_store', function (item) {
         toStoreHidden.value = item.value || '';
         toStoreDisplay.value = item.label || '';
+    }, function () {
+        const fromId = fromStoreHidden ? (fromStoreHidden.value || '').trim() : '';
+        return fromId ? '&exclude_id=' + encodeURIComponent(fromId) : '';
     });
 
     if (prioritySelect) {
