@@ -44,3 +44,5 @@ verify_po_misc.php
 !/public/assets/*
 /public/css
 /public/js
+/vendor_backup_*/
+/vendor_failed_*/
