@@ -22,6 +22,7 @@ class ApprovalHistory extends Model
         'workflow_id',
         'sequence',
         'approver_id',
+        'on_behalf_of_id',
         'action',
         'remarks',
         'action_date',
@@ -45,5 +46,10 @@ class ApprovalHistory extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approver_id');
+    }
+
+    public function onBehalfOf(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'on_behalf_of_id');
     }
 }

@@ -246,6 +246,29 @@
             </div>
           </div>
 
+          {{-- Assigned Department (from latest assignment only) --}}
+          @php
+            $latestAssignment = $asset->latestAssignment;
+            $assignedDepartmentName = ($latestAssignment
+                && $latestAssignment->assigned_to === 'department'
+                && in_array($latestAssignment->transfer_status, [\App\Models\AssetAssignment::ACCEPTED, \App\Models\AssetAssignment::RETURN], true))
+                ? $latestAssignment->toDepartment?->department_name
+                : null;
+          @endphp
+          <div class="col-md-3">
+            <div class="d-flex align-items-center mb-4">
+              <div class="avatar flex-shrink-0 me-3">
+                <span class="avatar-initial rounded bg-label-primary">
+                  <i class="bx bx-buildings"></i>
+                </span>
+              </div>
+              <div>
+                <small class="text-muted d-block mb-1">Assigned Department</small>
+                <span class="fw-normal">{{ $assignedDepartmentName ?? '--' }}</span>
+              </div>
+            </div>
+          </div>
+
           {{-- Purchase Date --}}
           <div class="col-md-3">
             <div class="d-flex align-items-center mb-4">

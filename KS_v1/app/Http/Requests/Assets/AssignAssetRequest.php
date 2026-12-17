@@ -27,7 +27,7 @@ class AssignAssetRequest extends FormRequest
 
             'assign_date' => ['required', 'date'],
 
-            'assigned_to' => ['required', Rule::in(['branch', 'employee'])],
+            'assigned_to' => ['required', Rule::in(['branch', 'employee', 'department'])],
 
             'to_company_id' => ['required', 'exists:companies,id'],
             'from_company_id'=> ['nullable', 'exists:companies,id'],
@@ -37,13 +37,19 @@ class AssignAssetRequest extends FormRequest
             'to_branch' => [
                 'required',
                 'exists:branches,id',
-                'different:from_branch',
+                Rule::when($this->input('assigned_to') !== 'department', ['different:from_branch']),
             ],
 
             'to_location' => [
                 'nullable',
                 'exists:branch_locations,id',
-                'different:from_location',
+                Rule::when($this->input('assigned_to') !== 'department', ['different:from_location']),
+            ],
+
+            'to_department_id' => [
+                'nullable',
+                'required_if:assigned_to,department',
+                'exists:departments,id',
             ],
 
             'assiged_emoloyee' => [
@@ -64,6 +70,8 @@ class AssignAssetRequest extends FormRequest
         return [
             'assiged_emoloyee.required_if' =>
                 'Employee is required when assigning to employee.',
+            'to_department_id.required_if' =>
+                'Department is required when assigning to department.',
         ];
     }
 }

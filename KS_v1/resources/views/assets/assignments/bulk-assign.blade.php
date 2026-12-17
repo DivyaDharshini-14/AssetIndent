@@ -143,6 +143,17 @@
        <div class="row g-3">
 
            <div class="col-4">
+            <label class="form-label form-label-required" for="assigned_to">Assigned To <span class="text-danger">*</span></label>
+            <select id="assigned_to" name="assigned_to" class="form-select @error('assigned_to') is-invalid @enderror" required>
+              <option value="branch" {{ old('assigned_to', 'branch') === 'branch' ? 'selected' : '' }}>Branch</option>
+              <option value="department" {{ old('assigned_to') === 'department' ? 'selected' : '' }}>Department</option>
+            </select>
+            @error('assigned_to')
+            <div class="invalid-feedback">{{ $message }}</div>
+            @enderror
+          </div>
+
+           <div class="col-4">
             <label class="form-label form-label-required" for="to_company_id">Company <span class="text-danger">*</span></label>
             <select id="to_company_id" name="to_company_id" class="form-select @error('to_company_id') is-invalid @enderror" required>
               <option value="">Select</option>
@@ -174,7 +185,22 @@
             @error('to_location')
             <div class="invalid-feedback">{{ $message }}</div>
             @enderror
-            </div> 
+            </div>
+
+          <div class="col-4" id="bulkDepartmentCol" style="display: none;">
+            <label class="form-label form-label-required" for="to_department_id">Department <span class="text-danger">*</span></label>
+            <select id="to_department_id" name="to_department_id" class="form-select @error('to_department_id') is-invalid @enderror">
+                <option value="">Select Department</option>
+                @foreach($departments as $department)
+                  <option value="{{ $department->id }}" {{ old('to_department_id') == $department->id ? 'selected' : '' }}>
+                    {{ $department->department_name }}
+                  </option>
+                @endforeach
+            </select>
+            @error('to_department_id')
+            <div class="invalid-feedback">{{ $message }}</div>
+            @enderror
+          </div>
         </div>
 
 
@@ -281,6 +307,25 @@ $(function () {
     });
 
      
+
+    const $assignedTo = $('#assigned_to');
+    const $department = $('#to_department_id');
+    const $departmentCol = $('#bulkDepartmentCol');
+
+    function toggleBulkDepartment(show) {
+        if (show) {
+            $departmentCol.show();
+            $department.prop('required', true);
+        } else {
+            $departmentCol.hide();
+            $department.prop('required', false).val('');
+        }
+    }
+
+    toggleBulkDepartment($assignedTo.val() === 'department');
+    $assignedTo.on('change', function () {
+        toggleBulkDepartment($(this).val() === 'department');
+    });
 
     function resetBranch() {
         $branch.html('<option value="">Select Branch</option>');

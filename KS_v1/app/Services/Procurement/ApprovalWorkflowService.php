@@ -3,6 +3,7 @@
 namespace App\Services\Procurement;
 
 use App\Enums\Procurement\IndentStatus;
+use App\Models\ApprovalDelegation;
 use App\Models\ApprovalHistory;
 use App\Models\ApprovalTemplate;
 use App\Models\ApprovalTemplateStep;
@@ -218,7 +219,7 @@ class ApprovalWorkflowService
         [$updated, $isFinal, $pr] = DB::transaction(function () use ($indent, $actor, $remarks) {
             $locked = $this->lockIndent($indent);
             $this->assertPending($locked);
-            $this->assertActorCanAct($locked, $actor);
+            $onBehalfOfId = $this->assertActorCanAct($locked, $actor);
 
             $current = IndentApprovalStep::query()
                 ->where('indent_id', $locked->id)
@@ -229,6 +230,7 @@ class ApprovalWorkflowService
             $current->update([
                 'status' => IndentApprovalStep::STATUS_APPROVED,
                 'acted_by' => $actor->id,
+                'on_behalf_of_id' => $onBehalfOfId,
                 'remarks' => $remarks,
                 'acted_at' => now(),
             ]);
@@ -238,6 +240,7 @@ class ApprovalWorkflowService
                 'workflow_id' => null,
                 'sequence' => $current->sequence,
                 'approver_id' => $actor->id,
+                'on_behalf_of_id' => $onBehalfOfId,
                 'action' => ApprovalHistory::ACTION_APPROVED,
                 'remarks' => $remarks,
                 'action_date' => now(),
@@ -606,6 +609,120 @@ class ApprovalWorkflowService
         };
     }
 
+    public function isApprovalAdmin(User $user): bool
+    {
+        return $user->hasAnyRole($this->privilegedRoleNames());
+    }
+
+    public function userCanAccessIndentApprovals(User $user): bool
+    {
+        return $this->userCanAccessApprovalsForModule($user, null);
+    }
+
+    public function userCanAccessPoApprovals(User $user): bool
+    {
+        return $this->userCanAccessApprovalsForModule($user, ApprovalTemplate::MODULE_PO);
+    }
+
+    /**
+     * Module-scoped approval access check cached once per HTTP request.
+     * Allows Admins, configured/pending approvers for that module, and active delegates
+     * whose delegator is an approver for that specific module.
+     */
+    public function userCanAccessApprovalsForModule(User $user, ?string $module): bool
+    {
+        $cacheKey = 'approval_access_' . $user->id . '_' . ($module ?? 'indent');
+        $req = app()->bound('request') ? request() : null;
+
+        if ($req && $req->attributes->has($cacheKey)) {
+            return (bool) $req->attributes->get($cacheKey);
+        }
+
+        $allowed = $this->computeModuleApprovalAccess($user, $module);
+
+        if ($req) {
+            $req->attributes->set($cacheKey, $allowed);
+        }
+
+        return $allowed;
+    }
+
+    private function computeModuleApprovalAccess(User $user, ?string $module): bool
+    {
+        if ($this->isApprovalAdmin($user)) {
+            return true;
+        }
+
+        if ($this->userIsModuleApprover($user, $module)) {
+            return true;
+        }
+
+        $delegatorIds = ApprovalDelegation::activeDelegatorIdsForDelegate((int) $user->id);
+        if ($delegatorIds === []) {
+            return false;
+        }
+
+        $delegators = User::query()->with(['roles', 'permissions'])->whereIn('id', $delegatorIds)->get();
+        foreach ($delegators as $delegator) {
+            if ($this->userIsModuleApprover($delegator, $module)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function userIsModuleApprover(User $user, ?string $module): bool
+    {
+        $templateSteps = ApprovalTemplateStep::query()
+            ->whereHas('template', function ($q) use ($module) {
+                $q->where('is_active', true);
+                if ($module === ApprovalTemplate::MODULE_PO) {
+                    $q->where('module', ApprovalTemplate::MODULE_PO);
+                } else {
+                    $q->whereNull('module');
+                }
+            })
+            ->get(['assignee_type', 'approver_user_id', 'assignee_role', 'assignee_permission']);
+
+        foreach ($templateSteps as $step) {
+            if ($this->userMatchesTemplateOrPendingStep($user, $step)) {
+                return true;
+            }
+        }
+
+        if ($module === ApprovalTemplate::MODULE_PO) {
+            $pendingSteps = \App\Models\PoApprovalStep::query()
+                ->where('status', \App\Models\PoApprovalStep::STATUS_PENDING)
+                ->whereHas('purchaseOrder', fn ($q) => $q->where('status', \App\Enums\Procurement\PurchaseOrderStatus::Submitted->value))
+                ->get(['assignee_type', 'approver_user_id', 'assignee_role', 'assignee_permission']);
+        } else {
+            $pendingSteps = IndentApprovalStep::query()
+                ->where('status', IndentApprovalStep::STATUS_PENDING)
+                ->whereHas('indent', fn ($q) => $q->pendingApproval())
+                ->get(['assignee_type', 'approver_user_id', 'assignee_role', 'assignee_permission']);
+        }
+
+        foreach ($pendingSteps as $step) {
+            if ($this->userMatchesTemplateOrPendingStep($user, $step)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function userMatchesTemplateOrPendingStep(User $user, object $step): bool
+    {
+        $type = $step->assignee_type ?: ApprovalTemplateStep::ASSIGNEE_USER;
+
+        return match ($type) {
+            ApprovalTemplateStep::ASSIGNEE_ROLE => $this->userHasRoleName($user, (string) $step->assignee_role),
+            ApprovalTemplateStep::ASSIGNEE_PERMISSION => trim((string) $step->assignee_permission) !== '' && $user->can((string) $step->assignee_permission),
+            default => (int) $step->approver_user_id === (int) $user->id,
+        };
+    }
+
     public function actorCanActOnIndent(Indent $indent, User $actor): bool
     {
         if (! $indent->statusEnum()?->isPendingApproval()) {
@@ -630,11 +747,92 @@ class ApprovalWorkflowService
                 ->where('sequence', (int) $indent->current_sequence)
                 ->first();
 
-        if ($step) {
-            return $this->userMatchesStep($user, $step);
+        if ($step && $this->userMatchesStep($user, $step)) {
+            return true;
         }
 
-        return (int) $indent->assigned_approver_id === (int) $user->id;
+        if ((int) $indent->assigned_approver_id === (int) $user->id) {
+            return true;
+        }
+
+        return $this->resolveDelegatorForStep(
+            $user,
+            $step,
+            $indent->assigned_approver_id ? (int) $indent->assigned_approver_id : null,
+            (int) $indent->requested_by
+        ) !== null;
+    }
+
+    /**
+     * Resolve active delegator ID if $actor is acting as a delegate (and NOT by their own right).
+     * Blocks self-approval by delegate and blocks acting for a delegator who is the requester.
+     */
+    public function resolveDelegatorForStep(
+        User $actor,
+        IndentApprovalStep|\App\Models\PoApprovalStep|null $step,
+        ?int $assignedApproverId,
+        int $requesterId
+    ): ?int {
+        if ((int) $actor->id === $requesterId) {
+            return null;
+        }
+
+        $delegatorIds = ApprovalDelegation::activeDelegatorIdsForDelegate((int) $actor->id);
+        $delegatorIds = array_values(array_filter(
+            $delegatorIds,
+            fn (int $id) => $id !== $requesterId
+        ));
+
+        if ($delegatorIds === []) {
+            return null;
+        }
+
+        if ($step) {
+            $stepUsers = $this->usersForStep($step, $requesterId);
+            foreach ($stepUsers as $stepUser) {
+                if (in_array((int) $stepUser->id, $delegatorIds, true)) {
+                    return (int) $stepUser->id;
+                }
+            }
+
+            return null;
+        }
+
+        if ($assignedApproverId && in_array((int) $assignedApproverId, $delegatorIds, true)) {
+            return (int) $assignedApproverId;
+        }
+
+        return null;
+    }
+
+    /**
+     * Append active delegates for the given step approvers (excluding the requester).
+     *
+     * @param  Collection<int, User>  $recipients
+     * @return Collection<int, User>
+     */
+    public function appendActiveDelegates(Collection $recipients, int $requesterId): Collection
+    {
+        $approverIds = $recipients
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id !== $requesterId)
+            ->values()
+            ->all();
+
+        $delegateIds = ApprovalDelegation::activeDelegateIdsForApprovers($approverIds);
+        $delegateIds = array_values(array_filter(
+            $delegateIds,
+            fn (int $id) => $id !== $requesterId
+        ));
+
+        if ($delegateIds === []) {
+            return $recipients;
+        }
+
+        $delegates = User::query()->whereIn('id', $delegateIds)->get();
+
+        return $recipients->concat($delegates)->unique('id')->values();
     }
 
     public function currentAssigneeDisplay(Indent $indent): string
@@ -696,6 +894,8 @@ class ApprovalWorkflowService
         if ($recipients->isEmpty() && $indent->assignedApprover) {
             $recipients = collect([$indent->assignedApprover]);
         }
+
+        $recipients = $this->appendActiveDelegates($recipients, (int) $indent->requested_by);
 
         $this->notifications->notifyUsers(
             $recipients,
@@ -791,23 +991,35 @@ class ApprovalWorkflowService
         }
     }
 
-    private function assertActorCanAct(Indent $indent, User $actor): void
+    private function assertActorCanAct(Indent $indent, User $actor): ?int
     {
         $current = IndentApprovalStep::query()
             ->where('indent_id', $indent->id)
             ->where('sequence', (int) $indent->current_sequence)
             ->first();
 
+        // Own-right check first: no "on behalf of" when actor can approve by their own right.
         if ($current && $this->userMatchesStep($actor, $current)) {
-            return;
+            return null;
         }
 
         if ((int) $indent->assigned_approver_id === (int) $actor->id) {
-            return;
+            return null;
         }
 
         if ((int) $indent->requested_by === (int) $actor->id) {
             throw new ProcurementException('You cannot act on an indent you requested yourself.');
+        }
+
+        $delegatorId = $this->resolveDelegatorForStep(
+            $actor,
+            $current,
+            $indent->assigned_approver_id ? (int) $indent->assigned_approver_id : null,
+            (int) $indent->requested_by
+        );
+
+        if ($delegatorId !== null) {
+            return $delegatorId;
         }
 
         throw new ProcurementException(

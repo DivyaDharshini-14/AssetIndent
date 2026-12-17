@@ -51,6 +51,7 @@ use App\Http\Controllers\Assets\AssetMaintenanceController;
 use App\Http\Controllers\Assets\AssetReplacementController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\Dashboard\AssetDashboardController;
+use App\Http\Controllers\ApprovalDelegationController;
 use App\Http\Controllers\ApprovalTemplateController;
 use App\Http\Controllers\IndentController;
 use App\Http\Controllers\GrnController;
@@ -678,7 +679,10 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('permission:indents:view');
         Route::get('/approvals', [IndentController::class, 'approvalsDashboard'])
             ->name('approvals')
-            ->middleware('permission:indents:view');
+            ->middleware('permission:indent-approvals:view');
+        Route::post('/approvals/bulk-approve', [IndentController::class, 'bulkApprove'])
+            ->name('bulk-approve')
+            ->middleware('permission:indent-approvals:view');
         Route::get('/', [IndentController::class, 'index'])
             ->name('index')
             ->middleware('permission:indents:view');
@@ -728,6 +732,10 @@ Route::middleware(['auth'])->group(function () {
     });
 
     // Settings → Approval Templates (permission-based; assign via Roles)
+    Route::get('/approval-delegations', [ApprovalDelegationController::class, 'index'])->name('approval-delegations.index');
+    Route::post('/approval-delegations', [ApprovalDelegationController::class, 'store'])->name('approval-delegations.store');
+    Route::post('/approval-delegations/{delegation}/toggle', [ApprovalDelegationController::class, 'toggle'])->name('approval-delegations.toggle');
+
     Route::prefix('approval-templates')->name('approval-templates.')->middleware('permission:approval-templates:view|approval-templates:manage')->group(function () {
         Route::get('/', [ApprovalTemplateController::class, 'index'])->name('index');
         Route::post('/', [ApprovalTemplateController::class, 'store'])
@@ -818,6 +826,15 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/procurement/items/history', [PurchaseOrderController::class, 'itemHistory'])
         ->name('procurement.items.history');
+
+    Route::prefix('purchase-orders')->name('purchase-orders.')->group(function () {
+        Route::get('/approvals', [PurchaseOrderController::class, 'approvalsDashboard'])
+            ->name('approvals')
+            ->middleware('permission:purchase-order-approvals:view');
+        Route::post('/approvals/bulk-approve', [PurchaseOrderController::class, 'bulkApprove'])
+            ->name('bulk-approve')
+            ->middleware('permission:purchase-order-approvals:view');
+    });
 
     Route::prefix('purchase-orders')->name('purchase-orders.')->middleware('permission:purchase-order.view|purchase-orders:view')->group(function () {
         Route::get('/', [PurchaseOrderController::class, 'index'])->name('index');

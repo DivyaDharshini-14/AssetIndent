@@ -14,6 +14,7 @@ class AssetAssignment extends Model
         'to_company_id',
         'to_branch',
         'to_location',
+        'to_department_id',
         'assigned_to',
         'transfer_status',
         'assigned_by',
@@ -311,6 +312,11 @@ class AssetAssignment extends Model
         return $this->belongsTo(BranchLocation::class, 'to_location');
     }
 
+    public function toDepartment()
+    {
+        return $this->belongsTo(Department::class, 'to_department_id');
+    }
+
     public function scopeVisibleToUser($query, $user)
     {
         // Privileged roles see every assignment
@@ -413,6 +419,11 @@ class AssetAssignment extends Model
     public function isToEmployee(): bool
     {
         return $this->assigned_to === 'employee' && !is_null($this->assiged_emoloyee);
+    }
+
+    public function isToDepartment(): bool
+    {
+        return $this->assigned_to === 'department' && !is_null($this->to_department_id);
     }
 
 

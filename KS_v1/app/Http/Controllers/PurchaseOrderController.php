@@ -7,6 +7,7 @@ use App\Enums\Procurement\PurchaseOrderStatus;
 use App\Http\Requests\Procurement\StorePurchaseOrderPaymentRequest;
 use App\Http\Requests\Procurement\StorePurchaseOrderRequest;
 use App\Http\Requests\Procurement\UpdatePurchaseOrderRequest;
+use App\Models\ApprovalDelegation;
 use App\Models\AssetCategory;
 use App\Models\AssetName;
 use App\Models\Department;
@@ -313,6 +314,50 @@ class PurchaseOrderController extends Controller
         $limit = min(max((int) $request->query('limit', 25), 1), 50);
         $results = collect();
 
+        $itemMasters = \App\Models\ItemMaster::query()
+            ->with(['assetType', 'category.parent'])
+            ->active()
+            ->when($q !== '', fn ($query) => $query->where(function ($sub) use ($q) {
+                $sub->where('item_name', 'like', "%{$q}%")
+                    ->orWhere('item_code', 'like', "%{$q}%");
+            }))
+            ->orderBy('item_name')
+            ->limit($limit)
+            ->get();
+
+        foreach ($itemMasters as $im) {
+            $category = $im->category;
+            $catId = $category?->parent_id ?: $category?->id;
+            $subCatId = $category?->parent_id ? $category->id : null;
+            if (! $subCatId && $im->assetType?->sub_category_id) {
+                $subCatId = (int) $im->assetType->sub_category_id;
+                $subCat = \App\Models\AssetCategory::query()->find($subCatId);
+                if ($subCat?->parent_id && ! $catId) {
+                    $catId = $subCat->parent_id;
+                }
+            }
+            if (! $catId && $im->assetType?->category_id) {
+                $catId = (int) $im->assetType->category_id;
+            }
+
+            $results->push([
+                'id' => 'im:'.$im->id,
+                'item_name' => $im->item_name,
+                'item_code' => $im->item_code,
+                'manufacturer' => null,
+                'marketer_name' => null,
+                'hsn_code' => null,
+                'item_type' => ItemType::Asset->value,
+                'asset_type_name' => trim((string) ($im->assetType?->asset_type_name ?? '')),
+                'purchase_unit' => $im->unit ?? 'Nos',
+                'unit' => $im->unit ?? 'Nos',
+                'qoh' => null,
+                'item_category_id' => $catId,
+                'item_sub_category_id' => $subCatId,
+                'conversion' => null,
+            ]);
+        }
+
         $assetNames = AssetName::query()
             ->active()
             ->when($q !== '', fn ($query) => $query->where('name', 'like', "%{$q}%"))
@@ -338,50 +383,9 @@ class PurchaseOrderController extends Controller
             ]);
         }
 
-        $indentItems = IndentItem::query()
-            ->with('category.parent')
-            ->when($q !== '', fn ($query) => $query->where('item_name', 'like', "%{$q}%"))
-            ->latest('id')
-            ->limit($limit)
-            ->get();
-
-        $itemMastersByName = \App\Models\ItemMaster::query()
-            ->with(['assetType', 'category.parent'])
-            ->whereIn('item_name', $indentItems->pluck('item_name')->unique()->filter())
-            ->get()
-            ->keyBy(fn ($im) => mb_strtolower(trim((string) $im->item_name)));
-
-        foreach ($indentItems as $item) {
-            $itemMaster = $itemMastersByName->get(mb_strtolower(trim((string) $item->item_name)));
-            $category = $item->category;
-            $catId = $category?->parent_id ?: $category?->id;
-            $subCatId = $category?->parent_id ? $category->id : null;
-            if (! $subCatId && $itemMaster?->assetType?->sub_category_id) {
-                $subCatId = (int) $itemMaster->assetType->sub_category_id;
-                $subCat = \App\Models\AssetCategory::query()->find($subCatId);
-                if ($subCat?->parent_id && ! $catId) $catId = $subCat->parent_id;
-            }
-            $results->push([
-                'id' => 'ind:'.$item->id,
-                'item_name' => $item->item_name,
-                'item_code' => $itemMaster?->item_code ?? null,
-                'manufacturer' => $item->manufacturer,
-                'marketer_name' => null,
-                'hsn_code' => null,
-                'item_type' => ItemType::Asset->value,
-                'asset_type_name' => trim((string) ($item->composition ?? '')),
-                'purchase_unit' => $item->unit ?? 'Nos',
-                'unit' => $item->unit ?? 'Nos',
-                'qoh' => $item->stock_in_hand,
-                'item_category_id' => $catId,
-                'item_sub_category_id' => $subCatId,
-                'conversion' => $item->conversion ?? null,
-            ]);
-        }
-
         return response()->json([
             'results' => $results
-                ->unique('item_name')
+                ->unique(fn (array $row) => mb_strtolower(trim((string) ($row['item_name'] ?? ''))))
                 ->take($limit)
                 ->values(),
         ]);
@@ -541,7 +545,7 @@ class PurchaseOrderController extends Controller
 
     public function show(PurchaseOrder $purchaseOrder)
     {
-        $this->assertCanView();
+        $this->assertCanView($purchaseOrder);
 
         $purchaseOrder->load([
             'vendor',
@@ -558,6 +562,7 @@ class PurchaseOrderController extends Controller
             'activityLogs.user',
             'approvalSteps.approver',
             'approvalSteps.actedBy',
+            'approvalSteps.onBehalfOf',
             'assignedApprover',
             'payments.createdBy',
         ]);
@@ -709,9 +714,105 @@ class PurchaseOrderController extends Controller
         return back()->with('success', 'Purchase order submitted for approval.');
     }
 
+    public function approvalsDashboard(Request $request)
+    {
+        $user = Auth::user();
+        abort_unless(
+            $user && ($user->hasAnyRole(['superadmin', 'Super Admin']) || $user->can('purchase-order-approvals:view')),
+            403,
+            'You do not have permission to access PO Approvals.'
+        );
+
+        $isApprovalAdmin = $this->poApprovals->isApprovalAdmin($user);
+        $scope = $isApprovalAdmin ? $request->input('scope', 'all') : 'mine'; // all | mine
+
+        $allPending = PurchaseOrder::query()
+            ->where('status', PurchaseOrderStatus::Submitted->value)
+            ->with(['vendor', 'createdBy', 'assignedApprover', 'approvalSteps.approver'])
+            ->when($request->filled('vendor_id'), fn ($q) => $q->where('vendor_id', $request->integer('vendor_id')))
+            ->orderBy('submitted_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (PurchaseOrder $po) use ($user) {
+                $po->setAttribute('is_waiting_for_me', $this->poApprovals->actorCanActOnPo($po, $user));
+                $po->setAttribute('awaiting_label', $this->poApprovals->currentAssigneeDisplay($po));
+
+                return $po;
+            });
+
+        $allWaitingCount = $allPending->count();
+        $waitingForMeCount = $allPending->where('is_waiting_for_me', true)->count();
+
+        $filtered = $scope === 'mine'
+            ? $allPending->where('is_waiting_for_me', true)->values()
+            : $allPending->sortByDesc('is_waiting_for_me')->values();
+
+        $perPage = 15;
+        $page = \Illuminate\Pagination\Paginator::resolveCurrentPage();
+        $purchaseOrders = new \Illuminate\Pagination\LengthAwarePaginator(
+            $filtered->forPage($page, $perPage)->values(),
+            $filtered->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
+        $vendors = Vendor::query()->orderBy('name')->get(['id', 'name']);
+
+        return view('purchase-orders.approvals', compact(
+            'purchaseOrders',
+            'scope',
+            'waitingForMeCount',
+            'allWaitingCount',
+            'vendors',
+            'isApprovalAdmin'
+        ));
+    }
+
+    public function bulkApprove(Request $request)
+    {
+        $actor = $request->user();
+        abort_unless(
+            $actor && ($actor->hasAnyRole(['superadmin', 'Super Admin']) || $actor->can('purchase-order-approvals:view')),
+            403,
+            'You do not have permission to bulk approve purchase orders.'
+        );
+
+        $data = $request->validate([
+            'po_ids' => ['required', 'array', 'min:1'],
+            'po_ids.*' => ['integer', 'exists:purchase_orders,id'],
+            'remarks' => ['nullable', 'string|max:2000'],
+        ]);
+
+        $remarks = $data['remarks'] ?? null;
+        $pos = PurchaseOrder::query()->whereIn('id', $data['po_ids'])->get();
+
+        $approvedCount = 0;
+        $errors = [];
+
+        foreach ($pos as $po) {
+            try {
+                $this->poApprovals->approve($po, $actor, $remarks);
+                $approvedCount++;
+            } catch (ProcurementException $e) {
+                $errors[] = "{$po->po_no}: {$e->getMessage()}";
+            }
+        }
+
+        $redirect = redirect()->route('purchase-orders.approvals');
+        if ($approvedCount > 0) {
+            $redirect->with('success', "{$approvedCount} purchase order(s) approved successfully.");
+        }
+        if ($errors !== []) {
+            $redirect->with('error', implode(' | ', $errors));
+        }
+
+        return $redirect;
+    }
+
     public function approve(Request $request, PurchaseOrder $purchaseOrder)
     {
-        $this->assertCanApprove();
+        $this->assertCanApprove($purchaseOrder);
         $request->validate(['remarks' => 'nullable|string|max:2000']);
 
         try {
@@ -840,7 +941,7 @@ class PurchaseOrderController extends Controller
             ->with('success', 'Purchase order deleted.');
     }
 
-    private function assertCanView(): void
+    private function assertCanView(?PurchaseOrder $po = null): void
     {
         $user = Auth::user();
 
@@ -848,11 +949,15 @@ class PurchaseOrderController extends Controller
             return;
         }
 
-        abort_unless(
-            $user && ($user->can('purchase-order.view') || $user->can('purchase-orders:view')),
-            403,
-            'You do not have permission to view purchase orders.'
-        );
+        if ($user && ($user->can('purchase-order.view') || $user->can('purchase-orders:view'))) {
+            return;
+        }
+
+        if ($user && $po && $this->poApprovals->actorCanActOnPo($po, $user)) {
+            return;
+        }
+
+        abort(403, 'You do not have permission to view purchase orders.');
     }
 
     /**
@@ -943,7 +1048,7 @@ class PurchaseOrderController extends Controller
         );
     }
 
-    private function assertCanApprove(): void
+    private function assertCanApprove(?PurchaseOrder $po = null): void
     {
         $user = Auth::user();
 
@@ -951,18 +1056,24 @@ class PurchaseOrderController extends Controller
             return;
         }
 
-        abort_unless(
-            $user && (
-                $user->can('purchase-order.approve')
-                || $user->can('purchase-orders:approve')
-                || $user->can('purchase-order.reject')
-                || $user->can('purchase-order.send-back')
-                || $user->can('purchase-order.view')
-                || $user->can('purchase-orders:view')
-            ),
-            403,
-            'You do not have permission to approve purchase orders.'
-        );
+        if ($user && (
+            $user->can('purchase-order.approve')
+            || $user->can('purchase-orders:approve')
+            || $user->can('purchase-order.reject')
+            || $user->can('purchase-order.send-back')
+            || $user->can('purchase-order.view')
+            || $user->can('purchase-orders:view')
+        )) {
+            return;
+        }
+
+        if ($user && ApprovalDelegation::hasActiveDelegationForUser((int) $user->id)) {
+            if ($po === null || $this->poApprovals->actorCanActOnPo($po, $user)) {
+                return;
+            }
+        }
+
+        abort(403, 'You do not have permission to approve purchase orders.');
     }
 
     private function assertCanCancel(): void

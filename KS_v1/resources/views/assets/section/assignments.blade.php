@@ -19,7 +19,7 @@
               <th class="text-truncate">Assigned Date</th>
               <th class="text-truncate">From </th>
               <th class="text-truncate">To</th>
-              <th class="text-truncate">Employee</th>
+              <th class="text-truncate">Employee / Department</th>
               <th class="text-truncate">Status</th>
               <th class="text-truncate">Transfer Status</th>
               <th class="text-truncate">Actions</th>
@@ -122,6 +122,18 @@
                 <small class="chat-contact-status text-truncate">{{ $assignment->employee->designation->designation_name ?? '--' }}</small>
               </div>
             </a>
+            @elseif($assignment->assigned_to == 'department' && $assignment->toDepartment)
+              <div class="d-flex align-items-center mt-2">
+                <div class="flex-shrink-0 avatar">
+                  <div class="avatar avatar-sm me-1">
+                    <span class="avatar-initial rounded-circle bg-label-info">{{ strtoupper(substr($assignment->toDepartment->department_name, 0, 1)) }}</span>
+                  </div>
+                </div>
+                <div class="chat-contact-info flex-grow-1 ms-4">
+                  <h6 class="chat-contact-name text-truncate m-0 fw-normal">{{ $assignment->toDepartment->department_name }}</h6>
+                  <small class="chat-contact-status text-truncate text-muted">Department</small>
+                </div>
+              </div>
             @else
 
             --

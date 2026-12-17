@@ -268,15 +268,28 @@ class GrnAssetConversionService
         $itemCode = $item->item_code ?? $poItem?->item_code;
         $itemName = $indentItem?->item_name ?? $poItem?->item_name;
         $itemMaster = null;
-        if (filled($itemCode) || filled($itemName)) {
-            $itemMaster = ItemMaster::query()->active()
-                ->when(filled($itemCode), fn ($q) => $q->where('item_code', $itemCode))
-                ->when(! filled($itemCode) && filled($itemName), fn ($q) => $q->where('item_name', $itemName))
-                ->first();
+        if (filled($itemCode)) {
+            $itemMaster = ItemMaster::query()->active()->where('item_code', $itemCode)->first();
+        }
+        if (! $itemMaster && filled($itemName)) {
+            $itemMaster = ItemMaster::query()->active()->where('item_name', $itemName)->first();
         }
 
         [$categoryId, $subCategoryId] = $this->resolveCategoryIds($poItem, $indentItem, $defaults);
-        $categoryId = $categoryId ?? $itemMaster?->category_id;
+        if (! $categoryId && $itemMaster?->category_id) {
+            if ($itemMaster->category?->parent_id) {
+                $categoryId = (int) $itemMaster->category->parent_id;
+                $subCategoryId = $subCategoryId ?? (int) $itemMaster->category->id;
+            } else {
+                $categoryId = (int) $itemMaster->category_id;
+            }
+        }
+
+        $displayItemName = $itemMaster?->item_name ?? $indentItem?->item_name ?? $poItem?->item_name ?? ('GRN '.$grn->grn_no.' Unit '.$unitIndex);
+
+        if (! $categoryId) {
+            throw new ProcurementException("Cannot convert \"{$displayItemName}\" to an asset because Asset Category is missing. Please select an Asset Category first.");
+        }
 
         $assetTypeId = $defaults['asset_type_id']
             ?? $itemMaster?->asset_type_id
@@ -285,6 +298,10 @@ class GrnAssetConversionService
                 $subCategoryId,
                 $itemMaster?->item_name ?? $indentItem?->item_name ?? $poItem?->item_name
             );
+
+        if (! $assetTypeId) {
+            throw new ProcurementException("Cannot convert \"{$displayItemName}\" to an asset because no matching Asset Type was found for its category. Please choose an Asset Type first.");
+        }
 
         $assetName = $defaults['asset_name']
             ?? $itemMaster?->item_name
@@ -541,10 +558,7 @@ class GrnAssetConversionService
             }
         }
 
-        // 3) Any active asset type as soft fallback
-        $any = AssetType::query()->active()->orderBy('id')->value('id');
-
-        return $any ? (int) $any : null;
+        return null;
     }
 
     /**
@@ -617,11 +631,19 @@ class GrnAssetConversionService
         if (! $subCatId && ($poItem?->item_name || $indentItem?->item_name || $poItem?->item_code)) {
             $name = $poItem?->item_name ?? $indentItem?->item_name;
             $code = $poItem?->item_code ?? $indentItem?->item_code;
-            $itemMaster = \App\Models\ItemMaster::query()
-                ->with(['assetType', 'category.parent'])
-                ->when(filled($code), fn ($q) => $q->where('item_code', $code))
-                ->when(! filled($code) && filled($name), fn ($q) => $q->where('item_name', $name))
-                ->first();
+            $itemMaster = null;
+            if (filled($code)) {
+                $itemMaster = \App\Models\ItemMaster::query()
+                    ->with(['assetType', 'category.parent'])
+                    ->where('item_code', $code)
+                    ->first();
+            }
+            if (! $itemMaster && filled($name)) {
+                $itemMaster = \App\Models\ItemMaster::query()
+                    ->with(['assetType', 'category.parent'])
+                    ->where('item_name', $name)
+                    ->first();
+            }
 
             if ($itemMaster?->assetType?->sub_category_id) {
                 $subCatId = (int) $itemMaster->assetType->sub_category_id;

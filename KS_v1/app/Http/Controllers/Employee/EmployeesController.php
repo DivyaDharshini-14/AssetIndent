@@ -77,6 +77,13 @@ class EmployeesController extends Controller
         $departmentIds = $data['department_id'] ?? [];
         unset($data['department_id']);
 
+        $allowedToStoreIds = $data['allowed_to_store_ids'] ?? [];
+        unset($data['allowed_to_store_ids']);
+
+        if (! config('app.enable_user_default_to_store', false)) {
+            unset($data['default_to_store_id']);
+        }
+
         $data['is_department_head'] = $request->boolean('is_department_head') ? 1 : 0;
 
         // Keep a primary company/branch for legacy columns when present.
@@ -88,6 +95,7 @@ class EmployeesController extends Controller
         $user->branches()->sync($branchIds);
         $user->departments()->sync($departmentIds);
         $user->companies()->sync($companiesId);
+        $user->allowedToStores()->sync($allowedToStoreIds);
 
         if ($roleId) {
             $role = Role::findById($roleId);
@@ -110,7 +118,7 @@ class EmployeesController extends Controller
      */
     public function edit(User $employee)
     {
-        $employee->load(['companies', 'branches', 'departments', 'roles']);
+        $employee->load(['companies', 'branches', 'departments', 'allowedToStores', 'roles']);
 
         $designations = Designation::where('status', 'active')->get();
         $roles = Role::where('id', '!=', 1)->get();
@@ -153,6 +161,13 @@ class EmployeesController extends Controller
         $departmentIds = $data['department_id'] ?? [];
         unset($data['department_id']);
 
+        $allowedToStoreIds = $data['allowed_to_store_ids'] ?? [];
+        unset($data['allowed_to_store_ids']);
+
+        if (! config('app.enable_user_default_to_store', false)) {
+            unset($data['default_to_store_id']);
+        }
+
         if (empty($data['password'])) {
             unset($data['password']);
         }
@@ -167,6 +182,7 @@ class EmployeesController extends Controller
         $employee->branches()->sync($branchIds);
         $employee->departments()->sync($departmentIds);
         $employee->companies()->sync($companiesId);
+        $employee->allowedToStores()->sync($allowedToStoreIds);
 
         if ($roleId) {
             $role = Role::findById($roleId);

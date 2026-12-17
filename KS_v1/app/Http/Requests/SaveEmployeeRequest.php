@@ -77,6 +77,18 @@ class SaveEmployeeRequest extends FormRequest
             'department_id'    => ['required', 'array', 'min:1'],
             'department_id.*'  => ['exists:departments,id'],
 
+            'default_to_store_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('departments', 'id')->where('status', 'active'),
+            ],
+
+            'allowed_to_store_ids' => ['nullable', 'array'],
+            'allowed_to_store_ids.*' => [
+                'integer',
+                Rule::exists('departments', 'id')->where('status', 'active'),
+            ],
+
             /* ============ STATUS ============ */
 
             'employee_status' => 'required|in:active,inactive',

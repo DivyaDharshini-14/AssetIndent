@@ -8,12 +8,28 @@ class Department extends Model
 {
     protected $fillable = [
         'department_name',
-        'status'
+        'status',
+        'is_default_store',
+    ];
+
+    protected $casts = [
+        'is_default_store' => 'boolean',
     ];
 
     public function scopeActive($query)
     {
         return $query->where('status', 'active');
+    }
+
+    /**
+     * Resolve the single active Default To Store configured in Master -> Department.
+     */
+    public static function defaultToStore(): ?self
+    {
+        return static::query()
+            ->active()
+            ->where('is_default_store', true)
+            ->first();
     }
 
   public function users()

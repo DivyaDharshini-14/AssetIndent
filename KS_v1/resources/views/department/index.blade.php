@@ -36,7 +36,12 @@
                         <td class="text-nowrap text-muted">
                             {{ ($departments->currentPage() - 1) * $departments->perPage() + $loop->iteration }}
                         </td>
-                        <td>{{ $department->department_name }}</td>
+                        <td>
+                            {{ $department->department_name }}
+                            @if($department->is_default_store && $department->status === 'active')
+                                <span class="badge bg-label-primary ms-1">Default To Store</span>
+                            @endif
+                        </td>
                         <td>
                             <div class="form-check form-switch">
                                 <input class="form-check-input"

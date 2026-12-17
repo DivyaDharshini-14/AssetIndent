@@ -31,6 +31,7 @@
             <select id="assigned_to" name="assigned_to" class="form-select @error('assigned_to') is-invalid @enderror" required>
               <option value="branch">Branch</option>
               <option value="employee">Employee</option>
+              <option value="department">Department</option>
             </select>
             @error('assigned_to')
             <div class="invalid-feedback">{{ $message }}</div>
@@ -77,6 +78,21 @@
                 <option value="">Select</option>
             </select>
             @error('assiged_emoloyee')
+            <div class="invalid-feedback">{{ $message }}</div>
+            @enderror
+            </div>
+
+            <div class="col-4" id="departmentCol" style="display: none;">
+            <label class="form-label form-label-required" for="to_department_id">Department <span class="text-danger">*</span></label>
+            <select id="to_department_id" name="to_department_id" class="form-select @error('to_department_id') is-invalid @enderror">
+                <option value="">Select Department</option>
+                @foreach($departments as $department)
+                  <option value="{{ $department->id }}" {{ old('to_department_id') == $department->id ? 'selected' : '' }}>
+                    {{ $department->department_name }}
+                  </option>
+                @endforeach
+            </select>
+            @error('to_department_id')
             <div class="invalid-feedback">{{ $message }}</div>
             @enderror
             </div>
@@ -139,6 +155,8 @@ $(function () {
     const $location    = $('#to_location');
     const $employee    = $('#assiged_emoloyee');
     const $employeeCol = $employee.closest('.col-4');
+    const $department  = $('#to_department_id');
+    const $departmentCol = $('#departmentCol');
 
     /* ===============================
      * Initial Setup
@@ -147,6 +165,7 @@ $(function () {
     // Set old assigned_to
     $assignedTo.val(oldAssignedTo);
     toggleEmployee(oldAssignedTo === 'employee');
+    toggleDepartment(oldAssignedTo === 'department');
 
     // If old company exists, reload chain
     if (oldCompany) {
@@ -166,8 +185,11 @@ $(function () {
      * =============================== */
 
     $assignedTo.on('change', function () {
-        const isEmployee = $(this).val() === 'employee';
+        const val = $(this).val();
+        const isEmployee = val === 'employee';
+        const isDepartment = val === 'department';
         toggleEmployee(isEmployee);
+        toggleDepartment(isDepartment);
 
         if (!isEmployee) {
             resetEmployee();
@@ -214,6 +236,16 @@ $(function () {
         } else {
             $employeeCol.hide();
             $employee.prop('required', false).val('');
+        }
+    }
+
+    function toggleDepartment(show) {
+        if (show) {
+            $departmentCol.show();
+            $department.prop('required', true);
+        } else {
+            $departmentCol.hide();
+            $department.prop('required', false).val('');
         }
     }
 

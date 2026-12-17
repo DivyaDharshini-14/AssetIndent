@@ -111,12 +111,14 @@ class StorePurchaseOrderRequest extends FormRequest
             'grn_store' => 'GRN department',
             'department_id' => 'department name',
             'po_type' => 'purchase order type',
+            'po_source' => 'PO source',
             'pr_id' => 'purchase requisition',
             'items.*.price' => 'purchase rate',
             'items.*.quantity' => 'purchase quantity',
             'items.*.item_name' => 'asset name',
             'items.*.item_code' => 'asset code',
             'items.*.item_category_id' => 'asset category',
+            'items.*.item_sub_category_id' => 'asset sub category',
         ];
     }
 
@@ -124,6 +126,8 @@ class StorePurchaseOrderRequest extends FormRequest
     {
         $validator->after(function ($validator) {
             $items = $this->input('items', []);
+            $isDirectCapex = $this->input('po_source') === 'direct' && $this->input('expense_type') === 'capex';
+
             if (is_array($items)) {
                 foreach ($items as $index => $item) {
                     $qty = (int) ($item['quantity'] ?? 0);
@@ -131,6 +135,22 @@ class StorePurchaseOrderRequest extends FormRequest
                     
                     if ($qty <= 0 && $freeQty <= 0) {
                         $validator->errors()->add("items.{$index}.quantity", "Either Purchase Quantity or Free Quantity must be greater than 0.");
+                    }
+
+                    $catId = !empty($item['item_category_id']) ? (int) $item['item_category_id'] : null;
+                    $subCatId = !empty($item['item_sub_category_id']) ? (int) $item['item_sub_category_id'] : null;
+
+                    if ($isDirectCapex) {
+                        if (! $catId) {
+                            $validator->errors()->add("items.{$index}.item_category_id", 'Asset category is required for CAPEX items.');
+                        }
+                        if (! $subCatId) {
+                            $validator->errors()->add("items.{$index}.item_sub_category_id", 'Asset sub category is required for CAPEX items.');
+                        }
+                    }
+
+                    if ($subCatId && (! $catId || ! \App\Models\AssetCategory::query()->where('id', $subCatId)->where('parent_id', $catId)->exists())) {
+                        $validator->errors()->add("items.{$index}.item_sub_category_id", 'Selected asset sub category does not belong to the selected asset category.');
                     }
                 }
             }

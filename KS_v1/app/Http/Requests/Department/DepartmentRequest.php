@@ -33,6 +33,7 @@ class DepartmentRequest extends FormRequest
                 Rule::unique('departments', 'department_name')->ignore($this->department),
             ],
             'status' => 'required|in:active,inactive',
+            'is_default_store' => 'nullable|boolean',
         ];
     }
 

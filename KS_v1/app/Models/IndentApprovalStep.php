@@ -29,6 +29,7 @@ class IndentApprovalStep extends Model
         'is_mandatory',
         'status',
         'acted_by',
+        'on_behalf_of_id',
         'remarks',
         'acted_at',
     ];
@@ -57,6 +58,11 @@ class IndentApprovalStep extends Model
     public function actedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'acted_by');
+    }
+
+    public function onBehalfOf(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'on_behalf_of_id');
     }
 
     public function isPending(): bool

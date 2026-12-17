@@ -644,6 +644,33 @@ class Asset extends Model
          return $status === AssetStatus::AVAILABLE;
      }
 
+     /**
+      * Count available assets by case-insensitive item name (matching PR Transfer from Store).
+      *
+      * @param  list<string>  $names
+      * @return array<string, int>  Map of lowercase trimmed name => available count
+      */
+     public static function availableCountsByNames(array $names): array
+     {
+         $normalized = array_values(array_unique(array_filter(array_map(
+             fn ($name) => mb_strtolower(trim((string) $name)),
+             $names
+         ))));
+
+         if ($normalized === []) {
+             return [];
+         }
+
+         return static::query()
+             ->whereIn('status', [AssetStatus::AVAILABLE->value, 'available'])
+             ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(asset_name))'), $normalized)
+             ->selectRaw('LOWER(TRIM(asset_name)) as normalized_name, COUNT(*) as available_count')
+             ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(asset_name))'))
+             ->pluck('available_count', 'normalized_name')
+             ->map(fn ($count) => (int) $count)
+             ->all();
+     }
+
      public function canModify(User $user = null): bool
     {
         if (! $this->isEditable()) {

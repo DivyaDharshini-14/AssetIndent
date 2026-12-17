@@ -80,14 +80,26 @@ class Indent extends Model
         }
 
         $departmentIds = $user->departments()->pluck('departments.id');
+        $delegatorIds = ApprovalDelegation::activeDelegatorIdsForDelegate((int) $user->id);
 
-        return $query->where(function (Builder $q) use ($departmentIds, $user) {
+        return $query->where(function (Builder $q) use ($departmentIds, $user, $delegatorIds) {
             $q->where(function (Builder $dept) use ($departmentIds) {
                 $dept->whereIn('department_id', $departmentIds)
                     ->orWhereIn('from_store_id', $departmentIds);
             })
                 ->orWhere('assigned_approver_id', $user->id)
                 ->orWhereHas('approvalSteps', fn (Builder $s) => $s->where('approver_user_id', $user->id));
+
+            if ($delegatorIds !== []) {
+                $q->orWhere(function (Builder $del) use ($user, $delegatorIds) {
+                    $del->where('requested_by', '!=', $user->id)
+                        ->whereNotIn('requested_by', $delegatorIds)
+                        ->where(function (Builder $match) use ($delegatorIds) {
+                            $match->whereIn('assigned_approver_id', $delegatorIds)
+                                ->orWhereHas('approvalSteps', fn (Builder $s) => $s->whereIn('approver_user_id', $delegatorIds));
+                        });
+                });
+            }
         });
     }
 

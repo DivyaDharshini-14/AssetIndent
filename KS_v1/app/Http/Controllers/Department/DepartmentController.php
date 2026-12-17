@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Department;
 use Illuminate\Http\Request;
 use App\Http\Requests\Department\DepartmentRequest;
+use Illuminate\Support\Facades\DB;
 
 class DepartmentController extends Controller
 {
@@ -25,12 +26,23 @@ class DepartmentController extends Controller
     public function store(DepartmentRequest $request)
     {
         $validated = $request->validated();
+        $isDefault = $request->boolean('is_default_store');
 
-        $department=Department::create($validated);
+        if ($isDefault && ($validated['status'] ?? '') !== 'active') {
+            return back()
+                ->withInput()
+                ->withErrors(['is_default_store' => 'Only an active department can be set as Default To Store.']);
+        }
 
-        // $user=auth()->user();
+        $validated['is_default_store'] = $isDefault;
 
-        // $user->departments()->syncWithoutDetaching([$department->id]);
+        DB::transaction(function () use ($validated, $isDefault) {
+            if ($isDefault) {
+                Department::query()->where('is_default_store', true)->update(['is_default_store' => false]);
+            }
+
+            Department::create($validated);
+        });
 
         return redirect()
             ->route('department.index')
@@ -45,8 +57,26 @@ class DepartmentController extends Controller
     public function update(DepartmentRequest $request, Department $department)
     {
         $validated = $request->validated();
+        $isDefault = $request->boolean('is_default_store');
 
-        $department->update($validated);
+        if ($isDefault && ($validated['status'] ?? '') !== 'active') {
+            return back()
+                ->withInput()
+                ->withErrors(['is_default_store' => 'Only an active department can be set as Default To Store.']);
+        }
+
+        $validated['is_default_store'] = $isDefault;
+
+        DB::transaction(function () use ($department, $validated, $isDefault) {
+            if ($isDefault) {
+                Department::query()
+                    ->where('id', '!=', $department->id)
+                    ->where('is_default_store', true)
+                    ->update(['is_default_store' => false]);
+            }
+
+            $department->update($validated);
+        });
 
         return redirect()
             ->route('department.index')
@@ -68,6 +98,9 @@ class DepartmentController extends Controller
         $department = Department::findOrFail($request->id);
 
         $department->status = $request->status;
+        if ($request->status !== 'active') {
+            $department->is_default_store = false;
+        }
         $department->save();
 
         return response()->json(['success' => true]);

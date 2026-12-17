@@ -213,10 +213,12 @@ class RoleController extends Controller
         }
 
         return match (true) {
+            str_starts_with($module, 'indent-approval') => 'Procurement — Indent Approvals',
             str_starts_with($module, 'indent') => 'Procurement — Indents',
             str_starts_with($module, 'purchase-requisition') => 'Procurement — Purchase Requisitions',
             str_starts_with($module, 'rfq') => 'Procurement — RFQs',
             str_starts_with($module, 'quotation') => 'Procurement — Quotations',
+            str_starts_with($module, 'purchase-order-approval') => 'Procurement — Purchase Order Approvals',
             str_starts_with($module, 'purchase-order') => 'Procurement — Purchase Orders',
             str_starts_with($module, 'grn') => 'Procurement — GRNs',
             str_starts_with($module, 'payment') => 'Procurement — Payments',
