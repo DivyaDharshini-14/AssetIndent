@@ -11,6 +11,8 @@ use App\Models\BranchLocation;
 use App\Http\Requests\Assets\AssignAssetRequest;
 use App\Models\AssetAssignment;
 use App\Models\Company;
+use App\Models\Department;
+use Illuminate\Validation\Rule;
 
 class AssetAssignmentController extends Controller
 {
@@ -57,10 +59,11 @@ class AssetAssignmentController extends Controller
        $tab='assignments';
 
        $companies=Company::active()->select('id','name')->get();
+       $departments = Department::active()->orderBy('department_name')->get(['id', 'department_name']);
 
        $scrollToTabSection = 'assignments';
 
-       return view('assets.assignments.create',compact('asset','tab','companies','scrollToTabSection'));
+       return view('assets.assignments.create',compact('asset','tab','companies','departments','scrollToTabSection'));
 
 
     }
@@ -95,11 +98,21 @@ class AssetAssignmentController extends Controller
         $data['from_company_id'] = $asset->company_id;
         $data['from_branch'] = $asset->branch_id;
         $data['from_location']  = $asset->location_id;
-        $data['transfer_status'] = 'in_transit';
-        $data['status']  = 'transferred';
         $data['assigned_by'] = auth()->user()->id;
         $data['assigned_at'] = now();
         $data['assigned_notes']=$request->notes;
+
+        if (($data['assigned_to'] ?? null) === 'department') {
+            $data['transfer_status'] = AssetAssignment::ACCEPTED;
+            $data['status'] = 'assigned';
+            $data['accepted_by'] = auth()->user()->id;
+            $data['accepted_at'] = now();
+            $data['assiged_emoloyee'] = null;
+        } else {
+            $data['transfer_status'] = 'in_transit';
+            $data['status'] = 'transferred';
+            $data['to_department_id'] = null;
+        }
  
         $assignment = $asset->assignments()->create($data);
         $assignment->syncAssetLocationFromTransfer();
@@ -375,25 +388,32 @@ class AssetAssignmentController extends Controller
     ->get();
 
      $companies=Company::active()->select('id','name')->get();
+     $departments = Department::active()->orderBy('department_name')->get(['id', 'department_name']);
 
 
-    return view('assets.assignments.bulk-assign',compact('assets','companies'));
+    return view('assets.assignments.bulk-assign',compact('assets','companies','departments'));
     }
 
     public function assignBulkProcess(Request $request){
 
         $request->validate([
             'assets' => 'required|array|min:1',
-            'to_company_id' => 'required',
-            'to_branch' => 'required', 
+            'assigned_to' => ['nullable', Rule::in(['branch', 'department'])],
+            'to_company_id' => 'required|exists:companies,id',
+            'to_branch' => 'required|exists:branches,id',
+            'to_department_id' => ['nullable', 'required_if:assigned_to,department', 'exists:departments,id'],
+        ], [
+            'to_department_id.required_if' => 'Department is required when assigning to department.',
         ]);
+
+        $assignedTo = $request->input('assigned_to', 'branch');
 
 
         foreach($request->assets as $asset_id){
 
             $asset = Asset::find($asset_id);
 
-            if($asset->status->value != 'available'){
+            if(! $asset || $asset->status->value != 'available'){
                 continue;
             }
 
@@ -404,24 +424,37 @@ class AssetAssignmentController extends Controller
                 continue;
             }
 
+            $data = [];
             $data['assign_date'] = now(); 
             $data['asset_id'] = $asset->id; 
             $data['from_company_id'] = $asset->company_id; 
             $data['from_branch'] = $asset->branch_id; 
             $data['from_location'] = $asset->location_id; 
-            $data['transfer_status'] = 'in_transit'; 
-            $data['status'] = 'transferred'; 
+            $data['assigned_to'] = $assignedTo;
             $data['assigned_by'] = auth()->user()->id; 
             $data['assigned_at'] = now();  
             $data['to_company_id'] = $request->to_company_id; 
             $data['to_branch'] = $request->to_branch;
             $data['to_location'] = $request->to_location;
 
+            if ($assignedTo === 'department') {
+                $data['to_department_id'] = $request->to_department_id;
+                $data['transfer_status'] = AssetAssignment::ACCEPTED;
+                $data['status'] = 'assigned';
+                $data['accepted_by'] = auth()->user()->id;
+                $data['accepted_at'] = now();
+            } else {
+                $data['transfer_status'] = 'in_transit';
+                $data['status'] = 'transferred';
+            }
+
             $assignment = $asset->assignments()->create($data); 
 
             if($assignment->transfer_status == 'in_transit'){ 
                 $asset->status = 'transferred'; 
                 $asset->save(); 
+            } elseif ($assignment->transfer_status == AssetAssignment::ACCEPTED) {
+                $assignment->syncAssetLocationFromTransfer();
             }
 
 

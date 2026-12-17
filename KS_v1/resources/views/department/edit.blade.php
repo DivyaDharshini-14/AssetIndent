@@ -61,6 +61,24 @@
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
                         </div>
+
+                        <!-- Default To Store -->
+                        <div class="col-md-12 mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input @error('is_default_store') is-invalid @enderror"
+                                       type="checkbox"
+                                       name="is_default_store"
+                                       id="is_default_store"
+                                       value="1"
+                                       {{ old('is_default_store', $department->is_default_store) ? 'checked' : '' }}>
+                                <label class="form-check-label" for="is_default_store">
+                                    Default To Store (lock Indent "To Store" to this active department)
+                                </label>
+                                @error('is_default_store')
+                                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                                @enderror
+                            </div>
+                        </div>
                     </div>
 
                     <div class="pt-3">

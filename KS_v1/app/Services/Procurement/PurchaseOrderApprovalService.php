@@ -150,7 +150,7 @@ class PurchaseOrderApprovalService
         $updated = DB::transaction(function () use ($po, $actor, $remarks) {
             $locked = $this->lockPo($po);
             $this->assertPending($locked);
-            $this->assertActorCanAct($locked, $actor);
+            $onBehalfOfId = $this->assertActorCanAct($locked, $actor);
 
             $current = PoApprovalStep::query()
                 ->where('po_id', $locked->id)
@@ -159,10 +159,11 @@ class PurchaseOrderApprovalService
                 ->firstOrFail();
 
             $current->update([
-                'status'   => PoApprovalStep::STATUS_APPROVED,
-                'acted_by' => $actor->id,
-                'remarks'  => $remarks,
-                'acted_at' => now(),
+                'status'          => PoApprovalStep::STATUS_APPROVED,
+                'acted_by'        => $actor->id,
+                'on_behalf_of_id' => $onBehalfOfId,
+                'remarks'         => $remarks,
+                'acted_at'        => now(),
             ]);
 
             $next = PoApprovalStep::query()
@@ -341,7 +342,7 @@ class PurchaseOrderApprovalService
      */
     public function timeline(PurchaseOrder $po): array
     {
-        $steps = $po->approvalSteps()->with(['approver', 'actedBy'])->orderBy('sequence')->get();
+        $steps = $po->approvalSteps()->with(['approver', 'actedBy', 'onBehalfOf'])->orderBy('sequence')->get();
 
         $rows = [[
             'sequence' => null,
@@ -368,20 +369,38 @@ class PurchaseOrderApprovalService
                 default                          => $isCurrent ? 'current' : 'pending',
             };
 
+            $actorName = null;
+            if ($step->actedBy) {
+                $actorName = $step->onBehalfOf
+                    ? "{$step->actedBy->name} on behalf of {$step->onBehalfOf->name}"
+                    : $step->actedBy->name;
+            } elseif ($isCurrent && ! $this->workflow->isPoolAssigneeType($step->assignee_type)) {
+                $actorName = $step->approver?->name;
+            }
+
             $rows[] = [
                 'sequence' => (int) $step->sequence,
                 'label'    => 'Level '.$step->sequence.' — '.$step->displayLabel(),
                 'state'    => $state,
-                'actor'    => $step->actedBy?->name
-                    ?? ($isCurrent && ! $this->workflow->isPoolAssigneeType($step->assignee_type)
-                        ? $step->approver?->name
-                        : null),
+                'actor'    => $actorName,
+                'acted_by_name' => $step->actedBy?->name,
+                'on_behalf_of_name' => $step->onBehalfOf?->name,
                 'remarks'  => $step->remarks,
                 'acted_at' => $step->acted_at,
             ];
         }
 
         return $rows;
+    }
+
+    public function isApprovalAdmin(User $user): bool
+    {
+        return $this->workflow->isApprovalAdmin($user);
+    }
+
+    public function userCanAccessPoApprovals(User $user): bool
+    {
+        return $this->workflow->userCanAccessPoApprovals($user);
     }
 
     public function actorCanActOnPo(PurchaseOrder $po, User $actor): bool
@@ -446,6 +465,8 @@ class PurchaseOrderApprovalService
             $recipients = collect([$po->assignedApprover]);
         }
 
+        $recipients = $this->workflow->appendActiveDelegates($recipients, (int) $po->created_by);
+
         $this->notifications->notifyUsers(
             $recipients,
             'Purchase Order Approval Pending',
@@ -462,13 +483,42 @@ class PurchaseOrderApprovalService
         }
     }
 
-    private function assertActorCanAct(PurchaseOrder $po, User $actor): void
+    public function userIsCurrentAssignee(PurchaseOrder $po, User $user): bool
+    {
+        $step = $po->relationLoaded('approvalSteps')
+            ? $po->approvalSteps->first(fn ($s) => (int) $s->sequence === (int) $po->current_sequence)
+            : PoApprovalStep::query()
+                ->where('po_id', $po->id)
+                ->where('sequence', (int) $po->current_sequence)
+                ->first();
+
+        if ($step && $this->workflow->userMatchesStep($user, $step)) {
+            return true;
+        }
+
+        if ((int) $po->assigned_approver_id === (int) $user->id) {
+            return true;
+        }
+
+        if ($user->hasAnyRole(['superadmin', 'Super Admin'])) {
+            return true;
+        }
+
+        return $this->workflow->resolveDelegatorForStep(
+            $user,
+            $step,
+            $po->assigned_approver_id ? (int) $po->assigned_approver_id : null,
+            (int) $po->created_by
+        ) !== null;
+    }
+
+    private function assertActorCanAct(PurchaseOrder $po, User $actor): ?int
     {
         $isPrivileged = $actor->hasAnyRole(['superadmin', 'Super Admin']);
 
-        // Super Admin can approve, reject, or send back any pending PO.
+        // Super Admin can approve, reject, or send back any pending PO by own right.
         if ($isPrivileged) {
-            return;
+            return null;
         }
 
         $current = PoApprovalStep::query()
@@ -480,16 +530,28 @@ class PurchaseOrderApprovalService
             throw new ProcurementException('This approval level has already been completed.');
         }
 
+        // Own-right check first: no "on behalf of" when actor can approve by their own right.
         if ($current && $this->workflow->userMatchesStep($actor, $current)) {
-            return;
+            return null;
         }
 
         if ((int) $po->assigned_approver_id === (int) $actor->id) {
-            return;
+            return null;
         }
 
         if ((int) $po->created_by === (int) $actor->id) {
             throw new ProcurementException('You cannot approve a purchase order you created yourself.');
+        }
+
+        $delegatorId = $this->workflow->resolveDelegatorForStep(
+            $actor,
+            $current,
+            $po->assigned_approver_id ? (int) $po->assigned_approver_id : null,
+            (int) $po->created_by
+        );
+
+        if ($delegatorId !== null) {
+            return $delegatorId;
         }
 
         throw new ProcurementException(

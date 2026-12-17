@@ -210,6 +210,37 @@
                         @enderror
                     </div>
 
+                    @if (config('app.enable_user_default_to_store', false))
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="default_to_store_id">Default To Store</label>
+                        <select name="default_to_store_id" id="default_to_store_id" class="form-select @error('default_to_store_id') is-invalid @enderror">
+                            <option value="">-- Use Global Default --</option>
+                            @foreach ($departments as $department)
+                                <option value="{{ $department->id }}" @selected((string) old('default_to_store_id', $employee->default_to_store_id) === (string) $department->id)>
+                                    {{ $department->department_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('default_to_store_id')
+                            <div class="invalid-feedback">{{ $message }}</div>
+                        @enderror
+                    </div>
+                    @endif
+
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="allowed_to_store_ids">Allowed To Stores</label>
+                        <select name="allowed_to_store_ids[]" id="allowed_to_store_ids" multiple class="form-select select2 @error('allowed_to_store_ids') is-invalid @enderror">
+                            @foreach ($departments as $department)
+                                <option value="{{ $department->id }}" @selected(in_array((string) $department->id, array_map('strval', (array) old('allowed_to_store_ids', $employee->allowedToStores->pluck('id')->toArray())), true))>
+                                    {{ $department->department_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('allowed_to_store_ids')
+                            <div class="invalid-feedback">{{ $message }}</div>
+                        @enderror
+                    </div>
+
                 </div>
 
                 <div class="mt-4 text-end">

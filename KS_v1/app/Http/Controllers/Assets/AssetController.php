@@ -303,6 +303,7 @@ class AssetController extends Controller
             'latestAssignment.toBranch',
             'latestAssignment.fromBranchLocation',
             'latestAssignment.toBranchLocation',
+            'latestAssignment.toDepartment',
             'grnItem.grn',
             'grnItem.poItem',
             'purchaseOrder.purchaseRequisition.indent.department',
@@ -332,6 +333,7 @@ class AssetController extends Controller
                 'toBranch',
                 'fromBranchLocation',
                 'toBranchLocation',
+                'toDepartment',
                 'employee.designation',
             ])
             ->Where('asset_id', $asset->id)

@@ -123,4 +123,9 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'enable_bulk_approve' => env('ENABLE_BULK_APPROVE', false),
+    'enable_approval_delegation' => env('ENABLE_APPROVAL_DELEGATION', false),
+    'enable_my_asset_indent' => env('ENABLE_MY_ASSET_INDENT', false),
+    'enable_user_default_to_store' => env('ENABLE_USER_DEFAULT_TO_STORE', false),
+
 ];

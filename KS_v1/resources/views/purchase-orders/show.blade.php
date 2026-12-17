@@ -132,10 +132,6 @@
             <strong>{{ $purchaseOrder->vendor->name ?? '--' }}</strong>
         </div>
         <div class="col-md-3">
-            <small class="text-muted d-block">PO Type</small>
-            <strong>{{ $purchaseOrder->po_type ?? '--' }}</strong>
-        </div>
-        <div class="col-md-3">
             <small class="text-muted d-block">GRN Store</small>
             <strong>{{ $purchaseOrder->grn_store ?? '--' }}</strong>
         </div>

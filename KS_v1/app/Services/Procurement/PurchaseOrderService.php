@@ -788,8 +788,14 @@ class PurchaseOrderService
 
             $subCatId = $subCategory?->id ?? ($category?->parent_id ? $category->id : null);
             $catId = $subCategory?->parent_id ?: ($category?->parent_id ?: $category?->id);
-            if (! $subCatId && ! empty($row['item_name'])) {
-                $itemMaster = \App\Models\ItemMaster::query()->with(['assetType', 'category.parent'])->where('item_name', $row['item_name'])->first();
+            if (! $subCatId && (! empty($row['item_code']) || ! empty($row['item_name']))) {
+                $itemMaster = null;
+                if (! empty($row['item_code'])) {
+                    $itemMaster = \App\Models\ItemMaster::query()->with(['assetType', 'category.parent'])->where('item_code', $row['item_code'])->first();
+                }
+                if (! $itemMaster && ! empty($row['item_name'])) {
+                    $itemMaster = \App\Models\ItemMaster::query()->with(['assetType', 'category.parent'])->where('item_name', $row['item_name'])->first();
+                }
                 if ($itemMaster?->assetType?->sub_category_id) {
                     $subCatId = (int) $itemMaster->assetType->sub_category_id;
                     $subCategory = AssetCategory::query()->find($subCatId);

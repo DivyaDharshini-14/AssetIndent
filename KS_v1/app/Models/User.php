@@ -33,6 +33,7 @@ class User extends Authenticatable
         'employee_status',
         'company_id',
         'branch_id',
+        'default_to_store_id',
         'is_department_head',
     ];
 
@@ -83,6 +84,88 @@ class User extends Authenticatable
     public function company()
     {
         return $this->belongsTo(Company::class);
+    }
+
+    public function defaultToStore()
+    {
+        return $this->belongsTo(Department::class, 'default_to_store_id');
+    }
+
+    public function allowedToStores()
+    {
+        return $this->belongsToMany(Department::class, 'user_allowed_to_stores')->withTimestamps();
+    }
+
+    /**
+     * Resolve the active allowed To Stores for this user.
+     * Default To Store is always counted as allowed without duplicating it into the pivot table.
+     * Falls back to the global Default To Store if the user has none configured.
+     *
+     * @return \Illuminate\Support\Collection<int, Department>
+     */
+    public function resolvedAllowedToStores(): \Illuminate\Support\Collection
+    {
+        $stores = $this->allowedToStores()
+            ->active()
+            ->orderBy('department_name')
+            ->get()
+            ->keyBy('id');
+
+        if (config('app.enable_user_default_to_store', false)) {
+            if ($this->default_to_store_id) {
+                $userDefault = Department::query()
+                    ->active()
+                    ->whereKey($this->default_to_store_id)
+                    ->first();
+                if ($userDefault) {
+                    $stores->put($userDefault->id, $userDefault);
+                }
+            }
+
+            if ($stores->isEmpty()) {
+                $globalDefault = Department::defaultToStore();
+                if ($globalDefault) {
+                    $stores->put($globalDefault->id, $globalDefault);
+                }
+            }
+        } else {
+            // Flag off: ignore per-user default_to_store_id; always include global Default To Store + allowedToStores.
+            $globalDefault = Department::defaultToStore();
+            if ($globalDefault) {
+                $stores->put($globalDefault->id, $globalDefault);
+            }
+        }
+
+        return $stores->sortBy('department_name', SORT_NATURAL | SORT_FLAG_CASE)->values();
+    }
+
+    /**
+     * Resolve the user's active Default To Store, falling back to the global Default To Store
+     * (or the user's first allowed store if no global default is in their allowed list).
+     */
+    public function resolvedDefaultToStore(): ?Department
+    {
+        if (config('app.enable_user_default_to_store', false) && $this->default_to_store_id) {
+            $store = Department::query()
+                ->active()
+                ->whereKey($this->default_to_store_id)
+                ->first();
+            if ($store) {
+                return $store;
+            }
+        }
+
+        $globalDefault = Department::defaultToStore();
+        if (! config('app.enable_user_default_to_store', false)) {
+            return $globalDefault ?? $this->resolvedAllowedToStores()->first();
+        }
+
+        $allowed = $this->resolvedAllowedToStores();
+        if ($globalDefault && $allowed->contains('id', $globalDefault->id)) {
+            return $globalDefault;
+        }
+
+        return $allowed->first() ?? $globalDefault;
     }
 
     public function branches()

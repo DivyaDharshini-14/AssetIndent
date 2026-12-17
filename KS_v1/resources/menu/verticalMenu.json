@@ -13,6 +13,7 @@
       "slug": [
         "indents.dashboard",
         "indents.index",
+        "indents.approvals",
         "indents.create",
         "indents.show",
         "indents.edit",
@@ -21,6 +22,7 @@
         "rfqs.index",
         "rfqs.compare",
         "purchase-orders.index",
+        "purchase-orders.approvals",
         "purchase-orders.create",
         "purchase-orders.show",
         "grns.index",
@@ -48,6 +50,13 @@
           "icon": "menu-icon icon-base bx bx-list-ul"
         },
         {
+          "url": "/indents/approvals",
+          "name": "Indent Approvals",
+          "slug": "indents.approvals",
+          "permission": "indent-approvals:view",
+          "icon": "menu-icon icon-base bx bx-check-square"
+        },
+        {
           "url": "/purchase-requisitions",
           "name": "Purchase Requisitions",
           "slug": "purchase-requisitions.index",
@@ -67,6 +76,13 @@
           "slug": "purchase-orders.index",
           "permission": "purchase-order.view|purchase-orders:view",
           "icon": "menu-icon icon-base bx bx-cart"
+        },
+        {
+          "url": "/purchase-orders/approvals",
+          "name": "PO Approvals",
+          "slug": "purchase-orders.approvals",
+          "permission": "purchase-order-approvals:view",
+          "icon": "menu-icon icon-base bx bx-check-double"
         },
         {
           "url": "/grns",
@@ -295,7 +311,8 @@
         "permissions",
         "branches",
         "settings",
-        "approval-templates"
+        "approval-templates",
+        "approval-delegations.index"
       ],
       "submenu": [
         {
@@ -324,6 +341,11 @@
           "name": "Approval Templates",
           "slug": "approval-templates",
           "permission": "approval-templates:view"
+        },
+        {
+          "url": "/approval-delegations",
+          "name": "Approval Delegations",
+          "slug": "approval-delegations.index"
         },
         {
           "url": "settings",

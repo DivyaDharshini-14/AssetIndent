@@ -65,8 +65,6 @@
     #items-container[data-mode="new"] .item-row .new-asset-only { display: block; }
     #items-container[data-mode="new"] .item-row .type-new-only { display: block !important; }
     #items-container[data-mode="my"] .item-row .type-my-only { display: block !important; }
-    #items-container[data-mode="new"] .item-row .add-asset-name-btn { display: none !important; }
-    #items-container[data-mode="my"] .item-row .add-asset-name-btn { display: inline-block; }
 </style>
 @endsection
 
@@ -88,40 +86,136 @@
             @endif
 
             @php
-                $fromStoreId = old('from_store_id', $indent->from_store_id ?? $indent->department_id ?? '');
-                $toStoreId = old('to_store_id', $indent->to_store_id ?? '');
+                $allowedStores = $allowedToStores ?? collect($defaultToStore ? [$defaultToStore] : []);
+                $allowedStoreIds = $allowedStores->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $fallbackToStoreId = $defaultToStore?->id ?? $allowedStores->first()?->id ?? '';
+                if (isset($indent) && $indent->to_store_id && in_array((int) $indent->to_store_id, $allowedStoreIds, true)) {
+                    $initialToStoreId = $indent->to_store_id;
+                } else {
+                    $initialToStoreId = $fallbackToStoreId;
+                }
+                $toStoreId = old('to_store_id', $initialToStoreId);
+                $selectedToStore = $allowedStores->firstWhere('id', (int) $toStoreId) ?? $defaultToStore ?? $allowedStores->first();
+                $toStoreName = $selectedToStore?->department_name ?? '';
+
+                $fromStores = $fromStoreOptions ?? collect();
+                $allowFromSearch = (bool) ($allowFromStoreSearch ?? false);
+                $eligibleFromStores = $fromStores->reject(fn ($d) => (int) $d->id === (int) $toStoreId)->values();
+                $savedFromStoreId = old('from_store_id', $indent->from_store_id ?? $indent->department_id ?? '');
+
+                if ($allowFromSearch) {
+                    $fromStoreId = $savedFromStoreId;
+                    $fromStoreName = $departments->firstWhere('id', (int) $fromStoreId)?->department_name
+                        ?? ($fromStoreId ? (\App\Models\Department::find($fromStoreId)?->department_name ?? '') : '');
+                } else {
+                    $eligibleFromIds = $eligibleFromStores->pluck('id')->map(fn ($id) => (int) $id)->all();
+                    if ($savedFromStoreId !== '' && in_array((int) $savedFromStoreId, $eligibleFromIds, true)) {
+                        $fromStoreId = $savedFromStoreId;
+                    } else {
+                        $fromStoreId = $eligibleFromStores->first()?->id ?? '';
+                    }
+                    $fromStoreName = $fromStores->firstWhere('id', (int) $fromStoreId)?->department_name ?? '';
+                }
+
                 $itemCategoryId = old('item_category_id', $indent->item_category_id ?? '');
                 $priorityValue = old('priority', $indent->priority ?? 'Medium');
-                $fromStoreName = $departments->firstWhere('id', (int) $fromStoreId)?->department_name ?? '';
-                $toStoreName = $toStoreId
-                    ? (\App\Models\Department::find($toStoreId)?->department_name ?? '')
-                    : '';
                 $itemCategoryName = $categories->firstWhere('id', (int) $itemCategoryId)?->category_name ?? '';
             @endphp
 
             <div class="row g-3 mb-3">
                 <div class="col-md-6">
-                    <label class="form-label" for="from_store_display">From Store <span class="text-danger">*</span></label>
-                    <input type="hidden" name="from_store_id" id="from_store_id" value="{{ $fromStoreId }}" required>
-                    <input type="hidden" name="department_id" id="department_id_mirror" value="{{ $fromStoreId }}">
-                    <input type="text"
-                           class="form-control @error('from_store_id') is-invalid @enderror"
-                           id="from_store_display"
-                           value="{{ $fromStoreName }}"
-                           placeholder="Type to search..."
-                           autocomplete="off"
-                           required>
+                    <label class="form-label" for="{{ $allowFromSearch ? 'from_store_display' : 'from_store_id' }}">From Store <span class="text-danger">*</span></label>
+                    @if ($allowFromSearch)
+                        <input type="hidden" name="from_store_id" id="from_store_id" value="{{ $fromStoreId }}" required>
+                        <input type="hidden" name="department_id" id="department_id_mirror" value="{{ $fromStoreId }}">
+                        <input type="text"
+                               class="form-control @error('from_store_id') is-invalid @enderror"
+                               id="from_store_display"
+                               value="{{ $fromStoreName }}"
+                               placeholder="Type to search..."
+                               autocomplete="off"
+                               required>
+                    @elseif ($fromStores->count() > 1 && $eligibleFromStores->isNotEmpty())
+                        <input type="hidden" name="department_id" id="department_id_mirror" value="{{ $fromStoreId }}">
+                        @if ($eligibleFromStores->count() === 1 && $allowedStores->count() <= 1)
+                            <input type="hidden" name="from_store_id" id="from_store_id" value="{{ $fromStoreId }}" required>
+                            <input type="text"
+                                   class="form-control bg-light @error('from_store_id') is-invalid @enderror"
+                                   id="from_store_display_locked"
+                                   value="{{ $fromStoreName }}"
+                                   readonly
+                                   autocomplete="off"
+                                   required>
+                        @else
+                            <select name="from_store_id"
+                                    id="from_store_id"
+                                    class="form-select @error('from_store_id') is-invalid @enderror"
+                                    required>
+                                @foreach ($fromStores as $fromStore)
+                                    @if ((int) $fromStore->id !== (int) $toStoreId || $allowedStores->count() > 1)
+                                        <option value="{{ $fromStore->id }}"
+                                                @selected((string) $fromStoreId === (string) $fromStore->id)
+                                                @disabled((int) $fromStore->id === (int) $toStoreId)>
+                                            {{ $fromStore->department_name }}
+                                        </option>
+                                    @endif
+                                @endforeach
+                            </select>
+                        @endif
+                    @elseif ($eligibleFromStores->count() === 1)
+                        <input type="hidden" name="from_store_id" id="from_store_id" value="{{ $fromStoreId }}" required>
+                        <input type="hidden" name="department_id" id="department_id_mirror" value="{{ $fromStoreId }}">
+                        <input type="text"
+                               class="form-control bg-light @error('from_store_id') is-invalid @enderror"
+                               id="from_store_display_locked"
+                               value="{{ $fromStoreName }}"
+                               readonly
+                               autocomplete="off"
+                               required>
+                    @else
+                        <input type="hidden" name="from_store_id" id="from_store_id" value="" required>
+                        <input type="hidden" name="department_id" id="department_id_mirror" value="">
+                        <input type="text"
+                               class="form-control bg-light @error('from_store_id') is-invalid @enderror"
+                               id="from_store_display_empty"
+                               value=""
+                               placeholder="No department assigned"
+                               readonly
+                               autocomplete="off"
+                               required>
+                        <div class="text-danger small mt-1">
+                            No active department is assigned to this requester (or all assigned departments match To Store). Assign a department under Setting → Employee.
+                        </div>
+                    @endif
                     @error('from_store_id')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label" for="to_store_display">To Store</label>
-                    <input type="hidden" name="to_store_id" id="to_store_id" value="{{ $toStoreId }}">
-                    <input type="text"
-                           class="form-control @error('to_store_id') is-invalid @enderror"
-                           id="to_store_display"
-                           value="{{ $toStoreName }}"
-                           placeholder="Type to search..."
-                           autocomplete="off">
+                    <label class="form-label" for="to_store_id">To Store <span class="text-danger">*</span></label>
+                    @if ($allowedStores->count() > 1)
+                        <select name="to_store_id"
+                                id="to_store_id"
+                                class="form-select @error('to_store_id') is-invalid @enderror"
+                                required>
+                            @foreach ($allowedStores as $allowedStore)
+                                <option value="{{ $allowedStore->id }}" @selected((string) $toStoreId === (string) $allowedStore->id)>
+                                    {{ $allowedStore->department_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    @else
+                        <input type="hidden" name="to_store_id" id="to_store_id" value="{{ $toStoreId }}" required>
+                        <input type="text"
+                               class="form-control bg-light @error('to_store_id') is-invalid @enderror"
+                               id="to_store_display"
+                               value="{{ $toStoreName }}"
+                               placeholder="No Default To Store configured"
+                               readonly
+                               autocomplete="off"
+                               required>
+                        @if ($allowedStores->isEmpty())
+                            <div class="text-danger small mt-1">No active Default To Store is configured. Set one under Master → Department.</div>
+                        @endif
+                    @endif
                     @error('to_store_id')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                 </div>
                 <div class="col-md-3">
@@ -203,7 +297,9 @@
                             'item_remarks' => '',
                         ]];
                 }
-                $globalMode = collect($oldItems)->contains(fn ($item) => ($item['item_mode'] ?? 'new') === 'my') ? 'my' : 'new';
+                $globalMode = config('app.enable_my_asset_indent', false)
+                    ? (collect($oldItems)->contains(fn ($item) => ($item['item_mode'] ?? 'new') === 'my') ? 'my' : 'new')
+                    : 'new';
             @endphp
 
             <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
@@ -212,12 +308,14 @@
                     <i class="bx bx-plus"></i> Add Item
                 </button>
             </div>
+            @if (config('app.enable_my_asset_indent', false))
             <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
                 <div class="btn-group" role="group" aria-label="Item source" id="indent-mode-toggle">
                     <button type="button" class="btn btn-outline-primary indent-mode-btn {{ $globalMode === 'new' ? 'active' : '' }}" data-mode="new">New Assets</button>
                     <button type="button" class="btn btn-outline-success indent-mode-btn {{ $globalMode === 'my' ? 'active' : '' }}" data-mode="my">My Asset</button>
                 </div>
             </div>
+            @endif
             @error('items')<div class="text-danger mb-2">{{ $message }}</div>@enderror
 
             <div id="items-container" data-mode="{{ $globalMode }}">
@@ -245,19 +343,13 @@
                     <div class="row g-2 align-items-end">
                         <div class="col-md-4">
                             <label class="form-label">Asset Name <span class="text-danger">*</span></label>
-                            <div class="input-group">
-                                <input type="text"
-                                       name="items[{{ $index }}][item_name]"
-                                       class="form-control field-item-name @error('items.'.$index.'.item_name') is-invalid @enderror"
-                                       value="{{ $item['item_name'] ?? '' }}"
-                                       placeholder="{{ $isMy ? 'Type to search your assets...' : 'Enter or search asset name' }}"
-                                       autocomplete="off"
-                                       required>
-                                <button type="button"
-                                        class="btn btn-outline-primary add-asset-name-btn {{ $globalMode === 'new' ? 'd-none' : '' }}"
-                                        title="Add this name to Asset Name catalog"
-                                        disabled>+</button>
-                            </div>
+                            <input type="text"
+                                   name="items[{{ $index }}][item_name]"
+                                   class="form-control field-item-name @error('items.'.$index.'.item_name') is-invalid @enderror"
+                                   value="{{ $item['item_name'] ?? '' }}"
+                                   placeholder="{{ $isMy ? 'Type to search your assets...' : 'Enter or search asset name' }}"
+                                   autocomplete="off"
+                                   required>
                             @error('items.'.$index.'.item_name')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-md-2">
@@ -361,7 +453,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const itemSuggestUrl = @json(route('indents.items.suggest')); // item master catalog suggestions for New Assets mode
     const myAssetSearchUrl = @json(route('indents.assets.search'));
     const fieldSuggestUrl = @json(route('indents.fields.suggest'));
-    const assetNameQuickStoreUrl = @json(route('asset-names.quick-store'));
     const csrfToken = @json(csrf_token());
 
     function escHtml(value) {
@@ -390,12 +481,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function getGlobalMode() {
         return container.dataset.mode === 'my' ? 'my' : 'new';
-    }
-
-    function syncPlusButtons() {
-        container.querySelectorAll('.item-row').forEach(function (row) {
-            updatePlusButtonState(row);
-        });
     }
 
     function setGlobalMode(mode) {
@@ -450,32 +535,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             }
         });
-        syncPlusButtons();
-    }
-
-    function nameExistsInResults(name, results) {
-        const needle = String(name || '').trim().toLowerCase();
-        if (!needle) return false;
-        return (results || []).some(function (item) {
-            return String(item.item_name || item.value || item.label || '').trim().toLowerCase() === needle;
-        });
-    }
-
-    function updatePlusButtonState(row, results) {
-        const plusBtn = row.querySelector('.add-asset-name-btn');
-        const nameInput = row.querySelector('.field-item-name');
-        if (!plusBtn || !nameInput) return;
-
-        if (getGlobalMode() === 'new') {
-            plusBtn.classList.add('d-none');
-            plusBtn.disabled = true;
-            return;
-        }
-
-        plusBtn.classList.remove('d-none');
-        const name = nameInput.value.trim();
-        const exists = nameExistsInResults(name, results != null ? results : (row._lastSuggestResults || []));
-        plusBtn.disabled = !(name.length > 0 && !exists);
     }
 
     function fillRowFromSuggestion(row, item) {
@@ -518,15 +577,6 @@ document.addEventListener('DOMContentLoaded', function () {
             if (remarksNew) remarksNew.value = item.item_remarks;
             if (remarksMy) remarksMy.value = item.item_remarks;
         }
-
-        row._lastSuggestResults = row._lastSuggestResults || [];
-        if (item.item_name) {
-            const already = nameExistsInResults(item.item_name, row._lastSuggestResults);
-            if (!already) {
-                row._lastSuggestResults = row._lastSuggestResults.concat([item]);
-            }
-        }
-        updatePlusButtonState(row, row._lastSuggestResults);
     }
 
     function createDropdown() {
@@ -700,55 +750,9 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    function quickAddAssetName(row) {
-        const nameInput = row.querySelector('.field-item-name');
-        const plusBtn = row.querySelector('.add-asset-name-btn');
-        const name = (nameInput && nameInput.value || '').trim();
-        if (!name || !plusBtn || plusBtn.disabled) return;
-
-        plusBtn.disabled = true;
-
-        fetch(assetNameQuickStoreUrl, {
-            method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': csrfToken
-            },
-            credentials: 'same-origin',
-            body: new URLSearchParams({
-                _token: csrfToken,
-                name: name,
-                status: 'active'
-            }).toString()
-        })
-            .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
-            .then(function (res) {
-                if (!res.ok || !res.data || res.data.success === false) {
-                    updatePlusButtonState(row);
-                    return;
-                }
-
-                const savedName = (res.data.data && res.data.data.name) ? res.data.data.name : name;
-                nameInput.value = savedName;
-                row._lastSuggestResults = (row._lastSuggestResults || []).concat([{
-                    item_name: savedName,
-                    item_type: 'asset',
-                    unit: 'Nos',
-                    meta: 'Asset catalog'
-                }]);
-                updatePlusButtonState(row, row._lastSuggestResults);
-            })
-            .catch(function () {
-                updatePlusButtonState(row);
-            });
-    }
-
     function wireRow(row) {
         if (!row || row.dataset.wired === '1') return;
         row.dataset.wired = '1';
-        row._lastSuggestResults = [];
 
         const nameInput = row.querySelector('.field-item-name');
         const unitInput = row.querySelector('.field-unit');
@@ -758,7 +762,6 @@ document.addEventListener('DOMContentLoaded', function () {
         const composition = row.querySelector('.field-composition');
         const categoryDisplay = row.querySelector('.field-category-display');
         const categoryHidden = row.querySelector('.field-category');
-        const plusBtn = row.querySelector('.add-asset-name-btn');
 
         initSuggestions(nameInput, {
             emptyText: 'No matching assets found',
@@ -770,10 +773,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     return itemSuggestUrl + '?q=' + encodeURIComponent(term || '') + '&limit=500';
                 }
                 return myAssetSearchUrl + '?q=' + encodeURIComponent(term || '') + '&limit=20';
-            },
-            onResults: function (results) {
-                row._lastSuggestResults = results || [];
-                updatePlusButtonState(row, results);
             },
             onSelect: function (item) {
                 fillRowFromSuggestion(row, item);
@@ -845,12 +844,6 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
 
-        if (nameInput) {
-            nameInput.addEventListener('input', function () {
-                updatePlusButtonState(row, row._lastSuggestResults);
-            });
-        }
-
         if (typeDisplay && typeHidden) {
             typeDisplay.addEventListener('input', function () {
                 if (getGlobalMode() !== 'my') return;
@@ -881,14 +874,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             });
         }
-
-        if (plusBtn) {
-            plusBtn.addEventListener('click', function () {
-                quickAddAssetName(row);
-            });
-        }
-
-        updatePlusButtonState(row);
     }
 
     function buildItemRowHtml(index) {
@@ -904,10 +889,7 @@ document.addEventListener('DOMContentLoaded', function () {
             '<div class="row g-2 align-items-end">' +
                 '<div class="col-md-4">' +
                     '<label class="form-label">Asset Name <span class="text-danger">*</span></label>' +
-                    '<div class="input-group">' +
-                        '<input type="text" name="items[' + index + '][item_name]" class="form-control field-item-name" placeholder="' + (mode === 'my' ? 'Type to search your assets...' : 'Enter or search asset name') + '" autocomplete="off" data-allow-suggest="1" required>' +
-                        '<button type="button" class="btn btn-outline-primary add-asset-name-btn' + (mode === 'new' ? ' d-none' : '') + '" title="Add this name to Asset Name catalog" disabled>+</button>' +
-                    '</div>' +
+                    '<input type="text" name="items[' + index + '][item_name]" class="form-control field-item-name" placeholder="' + (mode === 'my' ? 'Type to search your assets...' : 'Enter or search asset name') + '" autocomplete="off" data-allow-suggest="1" required>' +
                 '</div>' +
                 '<div class="col-md-2">' +
                     '<label class="form-label">Asset Type <span class="text-danger">*</span></label>' +
@@ -961,11 +943,14 @@ document.addEventListener('DOMContentLoaded', function () {
         refreshRemoveButtons();
     });
 
-    document.getElementById('indent-mode-toggle').addEventListener('click', function (e) {
-        const modeBtn = e.target.closest('.indent-mode-btn');
-        if (!modeBtn) return;
-        setGlobalMode(modeBtn.dataset.mode);
-    });
+    const modeToggle = document.getElementById('indent-mode-toggle');
+    if (modeToggle) {
+        modeToggle.addEventListener('click', function (e) {
+            const modeBtn = e.target.closest('.indent-mode-btn');
+            if (!modeBtn) return;
+            setGlobalMode(modeBtn.dataset.mode);
+        });
+    }
 
     container.addEventListener('click', function (e) {
         const removeBtn = e.target.closest('.remove-item-btn');
@@ -976,7 +961,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     container.querySelectorAll('.item-row').forEach(wireRow);
     refreshRemoveButtons();
-    syncPlusButtons();
 
     function wireHeaderField(displayEl, hiddenEl, field, onSelect, extraQueryFn) {
         if (!displayEl) return;
@@ -1016,23 +1000,41 @@ document.addEventListener('DOMContentLoaded', function () {
     const prioritySelect = document.getElementById('priority');
     const tagInput = document.getElementById('tag');
 
-    wireHeaderField(fromStoreDisplay, fromStoreHidden, 'store', function (item) {
-        fromStoreHidden.value = item.value || '';
-        fromStoreDisplay.value = item.label || '';
-        if (deptMirror) deptMirror.value = item.value || '';
-        if (toStoreHidden && toStoreDisplay && toStoreHidden.value && String(toStoreHidden.value) === String(fromStoreHidden.value)) {
-            toStoreHidden.value = '';
-            toStoreDisplay.value = '';
-        }
-    });
+    if (fromStoreDisplay) {
+        wireHeaderField(fromStoreDisplay, fromStoreHidden, 'store', function (item) {
+            fromStoreHidden.value = item.value || '';
+            fromStoreDisplay.value = item.label || '';
+            if (deptMirror) deptMirror.value = item.value || '';
+        });
+    }
 
-    wireHeaderField(toStoreDisplay, toStoreHidden, 'all_store', function (item) {
-        toStoreHidden.value = item.value || '';
-        toStoreDisplay.value = item.label || '';
-    }, function () {
-        const fromId = fromStoreHidden ? (fromStoreHidden.value || '').trim() : '';
-        return fromId ? '&exclude_id=' + encodeURIComponent(fromId) : '';
-    });
+    if (fromStoreHidden && fromStoreHidden.tagName === 'SELECT') {
+        const syncMirrorFromSelect = function () {
+            if (deptMirror) deptMirror.value = fromStoreHidden.value || '';
+        };
+        fromStoreHidden.addEventListener('change', syncMirrorFromSelect);
+
+        if (toStoreHidden && toStoreHidden.tagName === 'SELECT') {
+            const excludeSelectedToStore = function () {
+                const selectedTo = String(toStoreHidden.value || '');
+                let firstEnabled = null;
+                Array.from(fromStoreHidden.options).forEach(function (opt) {
+                    const match = opt.value && opt.value === selectedTo;
+                    opt.disabled = match;
+                    opt.hidden = match;
+                    if (!match && firstEnabled === null) {
+                        firstEnabled = opt.value;
+                    }
+                });
+                if (fromStoreHidden.value === selectedTo && firstEnabled !== null) {
+                    fromStoreHidden.value = firstEnabled;
+                }
+                syncMirrorFromSelect();
+            };
+            toStoreHidden.addEventListener('change', excludeSelectedToStore);
+            excludeSelectedToStore();
+        }
+    }
 
     if (prioritySelect) {
         prioritySelect.addEventListener('change', function () {

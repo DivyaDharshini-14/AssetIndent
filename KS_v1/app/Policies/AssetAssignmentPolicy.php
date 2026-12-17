@@ -89,6 +89,11 @@ class AssetAssignmentPolicy
                 return $user->hasBranch($assignment->to_branch);
             }
 
+            if ($assignment->isToDepartment()) {
+                return $user->departments()->where('departments.id', $assignment->to_department_id)->exists()
+                    || ($assignment->to_branch && $user->hasBranch($assignment->to_branch));
+            }
+
             // Destination branch set even when assigned_to is null/legacy
             if ($assignment->to_branch) {
                 return $user->hasBranch($assignment->to_branch);

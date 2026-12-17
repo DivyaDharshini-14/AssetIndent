@@ -115,6 +115,9 @@
         height: 100%;
         padding-bottom: 0.45rem;
     }
+    .select2-hidden-accessible.is-invalid + .select2-container .select2-selection {
+        border-color: #ff3e1d !important;
+    }
 </style>
 @endsection
 
@@ -175,7 +178,7 @@
 </div>
 @endif
 
-<form method="POST" action="{{ $isEdit ? route('purchase-orders.update', $purchaseOrder) : route('purchase-orders.store') }}" id="po-form">
+<form method="POST" action="{{ $isEdit ? route('purchase-orders.update', $purchaseOrder) : route('purchase-orders.store') }}" id="po-form" novalidate>
     @csrf
     @if ($isEdit)
         @method('PUT')
@@ -193,6 +196,7 @@
     <input type="hidden" name="minimum_advance_payment_percentage" value="{{ old('minimum_advance_payment_percentage', $isEdit ? ($purchaseOrder->minimum_advance_payment_percentage ?? 0) : '0') }}">
     <input type="hidden" name="department_id" id="department_id" value="{{ $selectedDeptId }}">
     <input type="hidden" name="department_name" id="department_name" value="{{ $selectedDeptName }}">
+    <input type="hidden" name="po_type" value="{{ $selectedPoType }}">
 
     <div class="po-form-card">
         <div class="row g-3">
@@ -226,15 +230,6 @@
             <div class="col-md-4">
                 <label class="po-form-label">Cost Center Name</label>
                 <input type="text" name="cost_center_name" id="cost_center_name" class="form-control bg-light" value="{{ old('cost_center_name', $isEdit ? ($purchaseOrder->cost_center_name ?? '') : '') }}" placeholder="Cost Center Name" readonly>
-            </div>
-            <div class="col-md-4">
-                <label class="po-form-label">Purchase Order Type</label>
-                <select name="po_type" class="form-select @error('po_type') is-invalid @enderror">
-                    @foreach ($poTypes as $type)
-                        <option value="{{ $type }}" {{ $selectedPoType === $type ? 'selected' : '' }}>{{ $type }}</option>
-                    @endforeach
-                </select>
-                @error('po_type')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
             </div>
             <div class="col-md-4">
                 <label class="po-form-label">Estimated Delivery Date</label>
@@ -289,7 +284,7 @@
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
             <div class="row g-3 flex-grow-1 m-0">
                 <div class="col-md-4 col-sm-6 p-0 pe-md-2">
-                    <label class="po-form-label">Purchase Order Type <span class="req">*</span></label>
+                    <label class="po-form-label">PO Source <span class="req">*</span></label>
                     @if ($isEdit)
                         <input type="hidden" name="po_source" value="{{ $poSourceValue }}">
                         <select id="po_source" class="form-select" disabled>
@@ -561,10 +556,12 @@ document.addEventListener('DOMContentLoaded', function () {
         if (indentItemId && item.indent_item_id) indentItemId.value = item.indent_item_id;
         const cat = block.querySelector('.field-category');
         const sub = block.querySelector('.field-subcategory');
-        if (cat && item.item_category_id) {
-            cat.value = item.item_category_id;
-            sub.innerHTML = '<option value="">Select sub category</option>' + subCategoryOptions(item.item_category_id, item.item_sub_category_id);
-            if (item.item_sub_category_id) sub.value = item.item_sub_category_id;
+        if (cat) {
+            cat.value = item.item_category_id || '';
+            sub.innerHTML = '<option value="">Select sub category</option>' + subCategoryOptions(cat.value, item.item_sub_category_id);
+            if (item.item_sub_category_id) {
+                sub.value = item.item_sub_category_id;
+            }
         }
         const price = block.querySelector('.field-purchase-rate');
         if (price && item.price) price.value = item.price;
@@ -884,7 +881,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<div class="col-md-4 item-name-wrap">' +
                         '<label class="po-form-label">Item Name <span class="req">*</span></label>' +
                         '<div class="item-suggest-anchor">' +
-                            '<input name="items[' + i + '][item_name]" class="form-control field-item-name" value="' + escAttr(data.item_name || '') + '" required placeholder="Select" autocomplete="off"' + (directPo ? '' : ' aria-autocomplete="list"') + '>' +
+                            '<input name="items[' + i + '][item_name]" class="form-control field-item-name" value="' + escAttr(data.item_name || '') + '" required placeholder="Select" autocomplete="off" aria-autocomplete="list">' +
                         '</div>' +
                     '</div>' +
                     '<div class="col-md-4">' +
@@ -953,11 +950,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     '</div>' +
                     // Row 6: Asset Category | Asset Sub Category | EPR
                     '<div class="col-md-4">' +
-                        '<label class="po-form-label">Asset Category</label>' +
+                        '<label class="po-form-label">Asset Category <span class="req capex-cat-req" style="display:none;">*</span></label>' +
                         '<select name="items[' + i + '][item_category_id]" class="form-select field-category"><option value="">Select category</option>' + categoryOptions(data.item_category_id) + '</select>' +
                     '</div>' +
                     '<div class="col-md-4">' +
-                        '<label class="po-form-label">Asset Sub Category</label>' +
+                        '<label class="po-form-label">Asset Sub Category <span class="req capex-cat-req" style="display:none;">*</span></label>' +
                         '<select name="items[' + i + '][item_sub_category_id]" class="form-select field-subcategory"><option value="">Select sub category</option>' + subCategoryOptions(data.item_category_id, data.item_sub_category_id) + '</select>' +
                     '</div>' +
                     '<div class="col-md-4">' +
@@ -991,10 +988,8 @@ document.addEventListener('DOMContentLoaded', function () {
             sub.innerHTML = '<option value="">Select sub category</option>' + subCategoryOptions(cat.value, null);
         });
 
-        if (!directPo) {
-            initItemNameSuggestions(block.querySelector('.field-item-name'), block);
-            initRateSuggestions(block.querySelector('.field-purchase-rate'), block);
-        }
+        initItemNameSuggestions(block.querySelector('.field-item-name'), block);
+        initRateSuggestions(block.querySelector('.field-purchase-rate'), block);
 
         const chkFree = block.querySelector('.chk-free-qty');
         const inputFree = block.querySelector('.field-free-qty');
@@ -1242,6 +1237,21 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function syncCapexCategoryRequired() {
+        const expEl = document.getElementById('expense_type');
+        const req = isDirectPo() && expEl && expEl.value === 'capex';
+        if (!itemsContainer) return;
+        itemsContainer.querySelectorAll('.po-item-block').forEach(function (block) {
+            const cat = block.querySelector('.field-category');
+            const sub = block.querySelector('.field-subcategory');
+            if (cat) cat.required = req;
+            if (sub) sub.required = req;
+            block.querySelectorAll('.capex-cat-req').forEach(function (el) {
+                el.style.display = req ? '' : 'none';
+            });
+        });
+    }
+
     function addItem(data) {
         if (!itemsContainer) return null;
         const block = buildItemBlock(data, rowIndex++);
@@ -1249,6 +1259,7 @@ document.addEventListener('DOMContentLoaded', function () {
         renumberItems();
         updateEmptyState();
         syncVendorGate();
+        syncCapexCategoryRequired();
         recalculatePoSummary();
         return block;
     }
@@ -1343,14 +1354,10 @@ document.addEventListener('DOMContentLoaded', function () {
         prWrap.style.display = fromPr ? '' : 'none';
 
         if (oldItems.length) {
-            if (hasVendor()) {
-                renderItems(oldItems);
-            } else {
-                pendingPrItems = oldItems;
-                renderItems([]);
-            }
+            renderItems(oldItems);
             if (fromPr && prSelect && prSelect.value) loadPrHeader(prSelect.value, { skipItems: true });
             syncVendorGate();
+            syncCapexCategoryRequired();
             return;
         }
 
@@ -1362,6 +1369,7 @@ document.addEventListener('DOMContentLoaded', function () {
         pendingPrItems = [];
         renderItems([]);
         syncVendorGate();
+        syncCapexCategoryRequired();
         syncReadonlyFields();
     }
 
@@ -1378,6 +1386,8 @@ document.addEventListener('DOMContentLoaded', function () {
         recalculatePoSummary();
     });
 
+    document.getElementById('expense_type')?.addEventListener('change', syncCapexCategoryRequired);
+
     if (poSource) {
         poSource.addEventListener('change', function () {
             const fromPr = isFromPr();
@@ -1389,6 +1399,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 renderItems([]);
                 syncVendorGate();
             }
+            syncCapexCategoryRequired();
         });
     }
 
@@ -1434,7 +1445,176 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    const backendErrors = @json($errors->toArray());
+
+    function findErrorAnchor(el) {
+        if (!el) return null;
+        const next = el.nextElementSibling;
+        if (next && next.classList.contains('select2-container')) {
+            return next;
+        }
+        return el;
+    }
+
+    function setFieldError(el, message) {
+        if (!el) return;
+        el.classList.add('is-invalid');
+        const anchor = findErrorAnchor(el);
+        const parent = anchor ? anchor.parentElement : null;
+        if (!parent) return;
+
+        let feedback = parent.querySelector('.po-field-error');
+        if (!feedback) {
+            feedback = document.createElement('div');
+            feedback.className = 'invalid-feedback d-block po-field-error';
+            anchor.insertAdjacentElement('afterend', feedback);
+        }
+        feedback.textContent = message;
+    }
+
+    function clearFieldError(el) {
+        if (!el) return;
+        el.classList.remove('is-invalid');
+        const anchor = findErrorAnchor(el);
+        const parent = anchor ? anchor.parentElement : null;
+        if (!parent) return;
+        parent.querySelectorAll('.po-field-error').forEach(function (n) { n.remove(); });
+        parent.querySelectorAll('.invalid-feedback').forEach(function (n) { n.remove(); });
+    }
+
+    function isFieldValueValid(el) {
+        if (!el || el.disabled) return true;
+        const val = String(el.value || '').trim();
+        if (el.hasAttribute('required') && val === '') return false;
+        if (el.type === 'number' && val !== '' && !el.checkValidity()) return false;
+        return el.checkValidity();
+    }
+
+    function fieldLabelText(el) {
+        const parent = el.closest('.col-md-4, .col-md-6, .col-md-3, .col-12, .po-form-card') || el.parentElement;
+        const lbl = parent ? parent.querySelector('label') : null;
+        const raw = lbl ? lbl.textContent.replace('*', '').trim() : (el.getAttribute('name') || 'This field');
+        return raw || 'This field';
+    }
+
+    function focusFirstInvalidField() {
+        if (!poForm) return;
+        const firstInvalid = poForm.querySelector('.is-invalid');
+        if (!firstInvalid) return;
+
+        const collapseEl = firstInvalid.closest('.collapse');
+        if (collapseEl && !collapseEl.classList.contains('show')) {
+            if (window.bootstrap && window.bootstrap.Collapse) {
+                window.bootstrap.Collapse.getOrCreateInstance(collapseEl, { toggle: false }).show();
+            } else {
+                collapseEl.classList.add('show');
+            }
+        }
+
+        const targetToScroll = findErrorAnchor(firstInvalid) || firstInvalid;
+        targetToScroll.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+        if (firstInvalid.classList.contains('select2-hidden-accessible') && window.jQuery) {
+            const $s2 = $(firstInvalid).next('.select2-container').find('.select2-selection');
+            if ($s2.length) { $s2.trigger('focus'); return; }
+        }
+        try { firstInvalid.focus({ preventScroll: true }); } catch (_) {}
+    }
+
+    function applyBackendErrors() {
+        if (!poForm || !backendErrors || typeof backendErrors !== 'object') return;
+        Object.keys(backendErrors).forEach(function (key) {
+            const messages = backendErrors[key];
+            const msg = Array.isArray(messages) ? messages[0] : String(messages || '');
+            if (!msg) return;
+
+            let fieldName = key;
+            const itemMatch = key.match(/^items\.(\d+)\.(.+)$/);
+            if (itemMatch) {
+                fieldName = 'items[' + itemMatch[1] + '][' + itemMatch[2] + ']';
+            }
+            const el = poForm.querySelector('[name="' + CSS.escape(fieldName) + '"]');
+            if (el) {
+                setFieldError(el, msg);
+            }
+        });
+        if (Object.keys(backendErrors).length > 0) {
+            focusFirstInvalidField();
+        }
+    }
+
+    function validatePoFormClient() {
+        if (!poForm) return true;
+        let valid = true;
+
+        poForm.querySelectorAll('.po-field-error').forEach(function (n) { n.remove(); });
+        poForm.querySelectorAll('.is-invalid').forEach(function (el) { el.classList.remove('is-invalid'); });
+
+        const requiredEls = poForm.querySelectorAll('input[required], select[required], textarea[required]');
+        requiredEls.forEach(function (el) {
+            if (el.disabled) return;
+            if (el.type === 'hidden') return;
+            const wrap = el.closest('#pr-select-wrap, #group-asset-wrapper');
+            if (wrap && wrap.style.display === 'none') return;
+
+            if (!isFieldValueValid(el)) {
+                valid = false;
+                const label = fieldLabelText(el);
+                const msg = el.validationMessage && String(el.value || '').trim() !== ''
+                    ? el.validationMessage
+                    : (label + ' is required.');
+                setFieldError(el, msg);
+            }
+        });
+
+        if (itemsContainer) {
+            itemsContainer.querySelectorAll('.po-item-block').forEach(function (block) {
+                const qtyEl = block.querySelector('.field-qty');
+                const chkFree = block.querySelector('.chk-free-qty');
+                const freeEl = block.querySelector('.field-free-qty');
+                const qty = parseInt(qtyEl?.value || 0, 10) || 0;
+                const freeQty = (chkFree && chkFree.checked) ? (parseFloat(freeEl?.value || 0) || 0) : 0;
+                if (qty <= 0 && freeQty <= 0 && qtyEl) {
+                    valid = false;
+                    setFieldError(qtyEl, 'Either Purchase Quantity or Free Quantity must be greater than 0.');
+                }
+            });
+        }
+
+        if (isFromPr() && itemsContainer && !itemsContainer.querySelectorAll('.po-item-block').length) {
+            valid = false;
+            if (prSelect && !prSelect.value) {
+                setFieldError(prSelect, 'Select a purchase requisition to load items.');
+            } else if (!hasVendor()) {
+                setFieldError(document.getElementById('vendor_id'), 'Select a supplier to load items.');
+            }
+        }
+
+        if (!valid) {
+            focusFirstInvalidField();
+        }
+        return valid;
+    }
+
     if (poForm) {
+        const handleFieldCorrection = function (e) {
+            const target = e.target;
+            if (!target || !target.matches('input, select, textarea')) return;
+            if (isFieldValueValid(target)) {
+                clearFieldError(target);
+            }
+        };
+        poForm.addEventListener('input', handleFieldCorrection);
+        poForm.addEventListener('change', handleFieldCorrection);
+
+        if (window.jQuery) {
+            $('#vendor_id, #grn_department').on('change', function () {
+                if (isFieldValueValid(this)) {
+                    clearFieldError(this);
+                }
+            });
+        }
+
         poForm.addEventListener('submit', function (e) {
             if (window.jQuery) {
                 $('#vendor_id').prop('disabled', false);
@@ -1446,16 +1626,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (g) g.disabled = false;
             }
 
-            if (!hasVendor()) {
+            if (!validatePoFormClient()) {
                 e.preventDefault();
-                syncVendorGate();
-                alert('Select a supplier before creating a purchase order.');
-                syncReadonlyFields();
-                return false;
-            }
-            if (isFromPr() && itemsContainer && !itemsContainer.querySelectorAll('.po-item-block').length) {
-                e.preventDefault();
-                alert('Select a supplier and load the requested indent assets before creating the purchase order.');
                 syncReadonlyFields();
                 return false;
             }
@@ -1475,6 +1647,7 @@ document.addEventListener('DOMContentLoaded', function () {
     updateSupplierDetails();
     recalculatePoSummary();
     syncReadonlyFields();
+    applyBackendErrors();
 });
 </script>
 @endsection

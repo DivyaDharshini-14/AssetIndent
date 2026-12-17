@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\Procurement\IndentStatus;
+use App\Models\ApprovalDelegation;
 use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\AssetName;
@@ -21,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Facades\Excel;
@@ -120,8 +122,19 @@ class IndentController extends Controller
         $categories = AssetCategory::query()
             ->orderBy('category_name')
             ->get(['id', 'category_name']);
+        $user = Auth::user();
+        $allowedToStores = $user->resolvedAllowedToStores();
+        $defaultToStore = $user->resolvedDefaultToStore();
+        [$fromStoreOptions, $allowFromStoreSearch] = $this->resolveFromStoreConfig($user);
 
-        return view('indents.create', compact('departments', 'categories'));
+        return view('indents.create', compact(
+            'departments',
+            'categories',
+            'defaultToStore',
+            'allowedToStores',
+            'fromStoreOptions',
+            'allowFromStoreSearch'
+        ));
     }
 
     public function suggestItems(Request $request): JsonResponse
@@ -326,6 +339,7 @@ class IndentController extends Controller
         $indent->load([
             'items.category',
             'approvalHistories.approver',
+            'approvalHistories.onBehalfOf',
             'approvalSteps.approver',
             'approvalSteps.actedBy',
             'department',
@@ -345,17 +359,46 @@ class IndentController extends Controller
         $user = Auth::user();
         $isRequester = (int) $indent->requested_by === (int) $user->id;
         $canActOnCurrentStep = $this->workflow->actorCanActOnIndent($indent, $user);
+        $canSeeAvailableInStore = $canActOnCurrentStep
+            || $user->hasAnyRole(['superadmin', 'Super Admin'])
+            || $user->can('indent-approvals:view')
+            || $user->canAny([
+                'purchase-requisition.process',
+                'purchase-requisitions:process',
+                'purchase-requisition.transfer-from-store',
+                'purchase-requisitions:transfer-from-store',
+                'purchase-requisition.proceed-to-rfq',
+                'purchase-requisitions:proceed-to-rfq',
+            ]);
+        $availableInStoreByName = $canSeeAvailableInStore
+            ? Asset::availableCountsByNames($indent->items->pluck('item_name')->all())
+            : [];
         $awaitingAssigneeLabel = $indent->statusEnum()?->isPendingApproval()
             ? $this->workflow->currentAssigneeDisplay($indent)
             : null;
 
-        return view('indents.show', compact('indent', 'timeline', 'canActOnCurrentStep', 'isRequester', 'awaitingAssigneeLabel'));
+        return view('indents.show', compact(
+            'indent',
+            'timeline',
+            'canActOnCurrentStep',
+            'isRequester',
+            'awaitingAssigneeLabel',
+            'canSeeAvailableInStore',
+            'availableInStoreByName'
+        ));
     }
 
     public function approvalsDashboard(Request $request)
     {
         $user = Auth::user();
-        $scope = $request->input('scope', 'all'); // all | mine
+        abort_unless(
+            $user && ($user->hasAnyRole(['superadmin', 'Super Admin']) || $user->can('indent-approvals:view')),
+            403,
+            'You do not have permission to access Indent Approvals.'
+        );
+
+        $isApprovalAdmin = $this->workflow->isApprovalAdmin($user);
+        $scope = $isApprovalAdmin ? $request->input('scope', 'all') : 'mine'; // all | mine
 
         // Waiting for Indent Approval: show all pending indents visible to this user
         // (including ones where they are a later step). Optionally filter to "assigned to me".
@@ -394,7 +437,48 @@ class IndentController extends Controller
             ->pendingApproval()
             ->count();
 
-        return view('indents.approvals', compact('indents', 'scope', 'waitingForMeCount', 'allWaitingCount'));
+        return view('indents.approvals', compact('indents', 'scope', 'waitingForMeCount', 'allWaitingCount', 'isApprovalAdmin'));
+    }
+
+    public function bulkApprove(Request $request)
+    {
+        $actor = Auth::user();
+        abort_unless(
+            $actor && ($actor->hasAnyRole(['superadmin', 'Super Admin']) || $actor->can('indent-approvals:view')),
+            403,
+            'You do not have permission to bulk approve indents.'
+        );
+
+        $data = $request->validate([
+            'indent_ids' => ['required', 'array', 'min:1'],
+            'indent_ids.*' => ['integer', 'exists:indents,id'],
+            'remarks' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $remarks = $data['remarks'] ?? null;
+        $indents = Indent::query()->whereIn('id', $data['indent_ids'])->get();
+
+        $approvedCount = 0;
+        $errors = [];
+
+        foreach ($indents as $indent) {
+            try {
+                $this->workflow->approve($indent, $actor, $remarks);
+                $approvedCount++;
+            } catch (ProcurementException $e) {
+                $errors[] = "{$indent->indent_no}: {$e->getMessage()}";
+            }
+        }
+
+        $redirect = redirect()->route('indents.approvals');
+        if ($approvedCount > 0) {
+            $redirect->with('success', "{$approvedCount} indent(s) approved successfully.");
+        }
+        if ($errors !== []) {
+            $redirect->with('error', implode(' | ', $errors));
+        }
+
+        return $redirect;
     }
 
     public function edit(Indent $indent)
@@ -413,9 +497,21 @@ class IndentController extends Controller
         $categories = AssetCategory::query()
             ->orderBy('category_name')
             ->get(['id', 'category_name']);
-        $indent->load('items.category');
+        $indent->load('items.category', 'requestedBy');
+        $requester = $indent->requestedBy ?? Auth::user();
+        $allowedToStores = $requester->resolvedAllowedToStores();
+        $defaultToStore = $requester->resolvedDefaultToStore();
+        [$fromStoreOptions, $allowFromStoreSearch] = $this->resolveFromStoreConfig($requester);
 
-        return view('indents.create', compact('indent', 'departments', 'categories'));
+        return view('indents.create', compact(
+            'indent',
+            'departments',
+            'categories',
+            'defaultToStore',
+            'allowedToStores',
+            'fromStoreOptions',
+            'allowFromStoreSearch'
+        ));
     }
 
     public function update(Request $request, Indent $indent)
@@ -428,7 +524,8 @@ class IndentController extends Controller
             ->with('error', 'This indent cannot be updated.');
         }
 
-        $validated = $this->validateIndent($request);
+        $indent->loadMissing('requestedBy');
+        $validated = $this->validateIndent($request, $indent);
 
         $updated = DB::transaction(function () use ($indent, $validated, $request) {
             $isUrgent = $request->boolean('is_urgent') || ($validated['priority'] ?? '') === 'Urgent';
@@ -606,21 +703,49 @@ class IndentController extends Controller
         }, "{$indent->indent_no}.xlsx");
     }
 
-    private function validateIndent(Request $request): array
+    /**
+     * @return array{0: \Illuminate\Support\Collection<int, Department>, 1: bool}
+     */
+    private function resolveFromStoreConfig(\App\Models\User $requester): array
     {
-        $departmentRule = Rule::exists('departments', 'id');
+        $assigned = $requester->departments()
+            ->active()
+            ->orderBy('department_name')
+            ->get(['departments.id', 'departments.department_name']);
 
-        if (! Auth::user()->hasAnyRole(['superadmin', 'Super Admin', 'Admin'])) {
-            $departmentRule = $departmentRule->whereIn(
-                'id',
-                Auth::user()->departments()->pluck('departments.id')->all()
-            );
+        $allowSearch = $assigned->isEmpty()
+            && $requester->hasAnyRole(['superadmin', 'Super Admin', 'Admin']);
+
+        return [$assigned, $allowSearch];
+    }
+
+    private function validateIndent(Request $request, ?Indent $indent = null): array
+    {
+        $requester = $indent?->requestedBy ?? Auth::user();
+        $allowedIds = $requester->resolvedAllowedToStores()->pluck('id')->all();
+        if ($allowedIds === []) {
+            throw ValidationException::withMessages([
+                'to_store_id' => 'No active Default To Store is configured for this requester or under Master → Department.',
+            ]);
+        }
+
+        [$assignedFrom, $allowFromSearch] = $this->resolveFromStoreConfig($requester);
+        if ($allowFromSearch) {
+            $departmentRule = Rule::exists('departments', 'id');
+        } else {
+            $allowedFromIds = $assignedFrom->pluck('id')->all();
+            if ($allowedFromIds === []) {
+                throw ValidationException::withMessages([
+                    'from_store_id' => 'No active department is assigned to this requester under Setting → Employee.',
+                ]);
+            }
+            $departmentRule = Rule::in($allowedFromIds);
         }
 
         $data = $request->validate([
             'department_id' => ['nullable', 'integer', $departmentRule],
             'from_store_id' => ['required', 'integer', $departmentRule],
-            'to_store_id' => ['nullable', 'integer', 'exists:departments,id', 'different:from_store_id'],
+            'to_store_id' => ['required', 'integer', Rule::in($allowedIds), 'different:from_store_id'],
             'item_category_id' => ['nullable', 'integer', 'exists:asset_categories,id'],
             'priority' => 'required|in:Low,Medium,High,Urgent',
             'is_urgent' => 'nullable|boolean',
@@ -639,6 +764,9 @@ class IndentController extends Controller
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unit' => 'nullable|string|max:50',
             'items.*.estimated_price' => 'nullable|numeric|min:0',
+        ], [
+            'to_store_id.in' => 'Selected To Store is not in the requester\'s allowed stores list.',
+            'to_store_id.different' => 'From Store cannot equal To Store.',
         ]);
 
         return $data;
@@ -666,8 +794,15 @@ class IndentController extends Controller
     {
         $roleNames = $user->getRoleNames()->all();
         $permissions = $user->getAllPermissions()->pluck('name')->all();
+        $delegatorIds = ApprovalDelegation::activeDelegatorIdsForDelegate((int) $user->id);
 
-        $query->where(function ($inner) use ($user, $roleNames, $permissions) {
+        $delegatorUsers = $delegatorIds !== []
+            ? \App\Models\User::query()->with(['roles', 'permissions'])->whereIn('id', $delegatorIds)->get()
+            : collect();
+        $delegatorRoles = $delegatorUsers->flatMap(fn ($u) => $u->getRoleNames())->unique()->values()->all();
+        $delegatorPermissions = $delegatorUsers->flatMap(fn ($u) => $u->getAllPermissions()->pluck('name'))->unique()->values()->all();
+
+        $query->where(function ($inner) use ($user, $roleNames, $permissions, $delegatorIds, $delegatorRoles, $delegatorPermissions) {
             $inner->where('assigned_approver_id', $user->id)
                 ->orWhereHas('approvalSteps', function ($stepQ) use ($user, $roleNames, $permissions) {
                     $stepQ->whereColumn('indent_approval_steps.sequence', 'indents.current_sequence')
@@ -697,6 +832,44 @@ class IndentController extends Controller
                             });
                         });
                 });
+
+            if ($delegatorIds !== []) {
+                $inner->orWhere(function ($del) use ($user, $delegatorIds, $delegatorRoles, $delegatorPermissions) {
+                    $del->where('requested_by', '!=', $user->id)
+                        ->whereNotIn('requested_by', $delegatorIds)
+                        ->where(function ($match) use ($delegatorIds, $delegatorRoles, $delegatorPermissions) {
+                            $match->whereIn('assigned_approver_id', $delegatorIds)
+                                ->orWhereHas('approvalSteps', function ($stepQ) use ($delegatorIds, $delegatorRoles, $delegatorPermissions) {
+                                    $stepQ->whereColumn('indent_approval_steps.sequence', 'indents.current_sequence')
+                                        ->where('status', \App\Models\IndentApprovalStep::STATUS_PENDING)
+                                        ->where(function ($s) use ($delegatorIds, $delegatorRoles, $delegatorPermissions) {
+                                            if ($delegatorRoles !== []) {
+                                                $s->where(function ($roleQ) use ($delegatorRoles) {
+                                                    $roleQ->where('assignee_type', 'role')
+                                                        ->where(function ($rn) use ($delegatorRoles) {
+                                                            foreach ($delegatorRoles as $roleName) {
+                                                                $rn->orWhereRaw('LOWER(assignee_role) = ?', [mb_strtolower((string) $roleName)]);
+                                                            }
+                                                        });
+                                                });
+                                            }
+                                            if ($delegatorPermissions !== []) {
+                                                $s->orWhere(function ($permQ) use ($delegatorPermissions) {
+                                                    $permQ->where('assignee_type', 'permission')
+                                                        ->whereIn('assignee_permission', $delegatorPermissions);
+                                                });
+                                            }
+                                            $s->orWhere(function ($userQ) use ($delegatorIds) {
+                                                $userQ->where(function ($t) {
+                                                    $t->whereNull('assignee_type')
+                                                        ->orWhere('assignee_type', 'user');
+                                                })->whereIn('approver_user_id', $delegatorIds);
+                                            });
+                                        });
+                                });
+                        });
+                });
+            }
         });
     }
 
@@ -775,8 +948,14 @@ class IndentController extends Controller
 
     private function suggestAllStoreValues(string $q, int $limit, ?int $excludeId = null)
     {
+        $defaultStoreId = Auth::user()->resolvedDefaultToStore()?->id;
+        if ($defaultStoreId === null) {
+            return collect();
+        }
+
         return Department::query()
             ->active()
+            ->where('id', $defaultStoreId)
             ->when($excludeId !== null && $excludeId > 0, fn ($query) => $query->where('id', '!=', $excludeId))
             ->when($q !== '', fn ($query) => $query->where('department_name', 'like', "%{$q}%"))
             ->orderBy('department_name')

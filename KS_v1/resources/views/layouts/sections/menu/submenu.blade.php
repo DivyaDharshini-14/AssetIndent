@@ -29,12 +29,24 @@
           return false;
       }
 
+      if (($child->slug ?? null) === 'approval-delegations.index' && ! config('app.enable_approval_delegation', false)) {
+          return false;
+      }
+
+      if (($child->slug ?? null) === 'asset-names') {
+          return false;
+      }
+
       if (! $menuUser) {
           return false;
       }
 
       if ($menuIsSuperAdmin) {
           return true;
+      }
+
+      if (($child->slug ?? null) === 'approval-delegations.index') {
+          return (bool) config('app.enable_approval_delegation', false);
       }
 
       if (isset($child->role) && ! empty($child->role)) {
@@ -59,6 +71,18 @@
   @if (isset($menu))
     @foreach ($menu as $submenu)
       @if (($submenu->slug ?? null) === 'master-import.index' && ! config('app.show_master_data_import', false))
+        @continue
+      @endif
+
+      @if (($submenu->slug ?? null) === 'approval-delegations.index' && ! config('app.enable_approval_delegation', false))
+        @continue
+      @endif
+
+      @if (($submenu->slug ?? null) === 'asset-names')
+        @continue
+      @endif
+
+      @if (in_array(($submenu->slug ?? null), ['indents.approvals', 'purchase-orders.approvals'], true))
         @continue
       @endif
 

@@ -13,7 +13,7 @@
     <h4 class="mb-0">Indent {{ $indent->indent_no }}</h4>
     <div class="d-flex gap-2">
         @can('indents:edit')
-            @if ($indent->canBeEdited())
+            @if ($indent->canBeEdited() && ! ($canActOnCurrentStep ?? false) && request()->query('from') !== 'approvals')
                 <a href="{{ route('indents.edit', $indent) }}" class="btn btn-outline-primary btn-sm">
                     <i class="bx bx-edit me-1"></i> Edit
                 </a>
@@ -131,23 +131,35 @@
             <div class="table-responsive">
                 <table class="table mb-0">
                     <thead>
+                        <tr>
                             <th>Asset Name</th>
                             <th>Asset Type</th>
                             <th>Asset Category</th>
                             <th>Qty</th>
                             <th>Unit</th>
+                            @if ($canSeeAvailableInStore ?? false)
+                                <th>Available in Store</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
                         @forelse ($indent->items as $item)
+                            @php
+                                $availKey = mb_strtolower(trim((string) $item->item_name));
+                                $availCount = (int) (($availableInStoreByName ?? [])[$availKey] ?? 0);
+                            @endphp
+                            <tr>
                                 <td>{{ $item->item_name }}</td>
                                 <td>{{ $item->composition ?: ($item->resolvedItemType()->value === 'consumable' ? 'Consumable' : 'Asset') }}</td>
                                 <td>{{ $item->category->category_name ?? '--' }}</td>
                                 <td>{{ $item->quantity }}</td>
                                 <td>{{ $item->unit }}</td>
+                                @if ($canSeeAvailableInStore ?? false)
+                                    <td><span class="badge bg-label-{{ $availCount > 0 ? 'success' : 'secondary' }}">Available in store: {{ $availCount }}</span></td>
+                                @endif
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="text-center">No items</td></tr>
+                            <tr><td colspan="{{ ($canSeeAvailableInStore ?? false) ? 6 : 5 }}" class="text-center">No items</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -182,7 +194,13 @@
                                         {{ $history->action }}
                                     </span>
                                 </td>
-                                <td>{{ $history->approver->name ?? '--' }}</td>
+                                <td>
+                                    @if ($history->approver && $history->onBehalfOf)
+                                        Approved by {{ $history->approver->name }} on behalf of {{ $history->onBehalfOf->name }}
+                                    @else
+                                        {{ $history->approver->name ?? '--' }}
+                                    @endif
+                                </td>
                                 <td>{{ $history->remarks ?: '--' }}</td>
                                 <td>{{ $history->action_date?->format('d M Y h:i A') }}</td>
                             </tr>
