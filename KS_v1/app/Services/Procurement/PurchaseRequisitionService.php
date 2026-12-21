@@ -22,6 +22,7 @@ class PurchaseRequisitionService
         private readonly DocumentNumberGenerator $numbers,
         private readonly ProcurementActivityLogger $logger,
         private readonly ProcurementNotificationService $notifications,
+        private readonly IndentCatalog $catalog,
     ) {
     }
 
@@ -193,13 +194,18 @@ class PurchaseRequisitionService
                 throw new ProcurementException('This purchase requisition is closed and cannot be processed.');
             }
 
-            $locked->load(['indent.items.category', 'indent.fromStore', 'indent.toStore', 'indent.department', 'requisitionStore']);
+            $locked->load(['indent.items.category', 'indent.fromStore', 'indent.toStore', 'indent.department', 'indent.requestedBy', 'requisitionStore']);
             $indent = $locked->indent;
             if (! $indent || $indent->items->isEmpty()) {
                 throw new ProcurementException('No requested items found to transfer from store.');
             }
 
-            $destinationDepartmentId = $indent->department_id ?? $indent->to_store_id ?? $indent->from_store_id;
+            $destinationDepartmentId = $indent->department_id ?? $indent->from_store_id ?? $indent->to_store_id;
+            $requester = $indent->requestedBy;
+            if (! $this->catalog->hasCompanyAndBranch($requester)) {
+                throw new ProcurementException('Cannot transfer from store: the indent is missing a company or branch.');
+            }
+            $baseAssetQuery = $this->catalog->availableAssetsForUser($requester);
 
             $itemPlans = [];
             $unavailableItems = [];
@@ -210,11 +216,18 @@ class PurchaseRequisitionService
                     continue;
                 }
 
-                $availableAssets = Asset::query()
-                    ->whereIn('status', [AssetStatus::AVAILABLE->value, 'available'])
-                    ->where(function ($q) use ($item) {
-                        $q->where(DB::raw('LOWER(asset_name)'), strtolower(trim($item->item_name)));
+                if (! $item->item_master_id) {
+                    throw new ProcurementException('Cannot transfer from store: indent item "'.$item->item_name.'" is not linked to Item Master.');
+                }
+
+                $availableAssets = (clone $baseAssetQuery)
+                    ->select('assets.*')
+                    ->join('item_masters as m', function ($join) {
+                        $join->on('assets.category_id', '=', 'm.category_id')
+                            ->on('assets.asset_type_id', '=', 'm.asset_type_id')
+                            ->whereRaw('LOWER(TRIM(assets.asset_name)) = LOWER(TRIM(m.item_name))');
                     })
+                    ->where('m.id', $item->item_master_id)
                     ->lockForUpdate()
                     ->get();
 

@@ -4,17 +4,6 @@
 
 @section('page-style')
 <style>
-    .indent-mode-btn.active {
-        color: #fff;
-    }
-    .indent-mode-btn[data-mode="new"].active {
-        background-color: #696cff;
-        border-color: #696cff;
-    }
-    .indent-mode-btn[data-mode="my"].active {
-        background-color: #28c76f;
-        border-color: #28c76f;
-    }
     .item-suggest-dropdown {
         z-index: 1080;
         max-height: 260px;
@@ -57,14 +46,6 @@
         color: #a1acb8;
         font-size: .8125rem;
     }
-    .item-row .my-asset-only { display: none; }
-    .item-row .new-asset-only { display: none; }
-    .item-row .type-new-only { display: none !important; }
-    .item-row .type-my-only { display: none !important; }
-    #items-container[data-mode="my"] .item-row .my-asset-only { display: block; }
-    #items-container[data-mode="new"] .item-row .new-asset-only { display: block; }
-    #items-container[data-mode="new"] .item-row .type-new-only { display: block !important; }
-    #items-container[data-mode="my"] .item-row .type-my-only { display: block !important; }
 </style>
 @endsection
 
@@ -263,43 +244,9 @@
 
             <hr class="my-4">
             @php
-                $oldItems = old('items');
-                if ($oldItems === null) {
-                    $oldItems = isset($indent)
-                        ? $indent->items->map(fn ($item) => [
-                            'item_mode' => 'new',
-                            'item_name' => $item->item_name,
-                            'category_id' => $item->category_id,
-                            'category_name' => $item->category?->category_name
-                                ?? $categories->firstWhere('id', $item->category_id)?->category_name
-                                ?? '',
-                            'item_type' => $item->item_type?->value ?? ($item->getRawOriginal('item_type') ?: 'asset'),
-                            'composition' => $item->composition,
-                            'quantity' => $item->quantity,
-                            'unit' => $item->unit,
-                            'estimated_price' => $item->estimated_price,
-                            'description' => $item->description,
-                            'manufacturer' => $item->manufacturer,
-                            'item_remarks' => $item->item_remarks,
-                        ])->values()->all()
-                        : [[
-                            'item_mode' => 'new',
-                            'item_name' => '',
-                            'category_id' => '',
-                            'category_name' => '',
-                            'item_type' => 'asset',
-                            'composition' => '',
-                            'quantity' => '1',
-                            'unit' => 'Nos',
-                            'estimated_price' => '0',
-                            'description' => '',
-                            'manufacturer' => '',
-                            'item_remarks' => '',
-                        ]];
-                }
-                $globalMode = config('app.enable_my_asset_indent', false)
-                    ? (collect($oldItems)->contains(fn ($item) => ($item['item_mode'] ?? 'new') === 'my') ? 'my' : 'new')
-                    : 'new';
+                $oldItems = old('items', isset($indent)
+                    ? $indent->items->map->only(['item_master_id', 'item_name', 'quantity', 'item_remarks'])->values()->all()
+                    : [['quantity' => 1]]);
             @endphp
 
             <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
@@ -308,132 +255,49 @@
                     <i class="bx bx-plus"></i> Add Item
                 </button>
             </div>
-            @if (config('app.enable_my_asset_indent', false))
-            <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
-                <div class="btn-group" role="group" aria-label="Item source" id="indent-mode-toggle">
-                    <button type="button" class="btn btn-outline-primary indent-mode-btn {{ $globalMode === 'new' ? 'active' : '' }}" data-mode="new">New Assets</button>
-                    <button type="button" class="btn btn-outline-success indent-mode-btn {{ $globalMode === 'my' ? 'active' : '' }}" data-mode="my">My Asset</button>
-                </div>
-            </div>
-            @endif
-            @error('items')<div class="text-danger mb-2">{{ $message }}</div>@enderror
 
-            <div id="items-container" data-mode="{{ $globalMode }}">
-                @foreach ($oldItems as $index => $item)
-                @php
-                    $itemTypeValue = $item['item_type'] ?? 'asset';
-                    $isMy = $globalMode === 'my';
-                    $typeDisplay = $isMy
-                        ? ($item['composition'] ?? $item['asset_type_name'] ?? '')
-                        : (($itemTypeValue === 'consumable') ? 'Consumable' : 'Asset');
-                    $categoryName = $item['category_name']
-                        ?? ($categories->firstWhere('id', (int) ($item['category_id'] ?? 0))->category_name ?? '');
-                @endphp
-                <div class="border rounded p-3 mb-3 item-row" data-mode="{{ $globalMode }}">
+            @error('items')<div class="text-danger mb-2">{{ $message }}</div>@enderror
+            <p class="text-muted">Search Item Master by name. Branch stock is for reference only.</p>
+            <div id="items-container"></div>
+            <template id="indent-line">
+                <div class="item-row border rounded p-3 mb-3">
                     <div class="d-flex justify-content-end mb-2">
-                        <button type="button" class="btn btn-outline-danger btn-sm remove-item-btn" {{ $index === 0 ? 'disabled' : '' }}>
+                        <button type="button" class="btn btn-outline-danger btn-sm px-2 py-1 remove-item-btn" title="Remove item" aria-label="Remove item">
                             <i class="bx bx-trash"></i>
                         </button>
                     </div>
-                    <input type="hidden" name="items[{{ $index }}][item_mode]" class="item-mode-input" value="{{ $globalMode }}">
-                    <input type="hidden" name="items[{{ $index }}][estimated_price]" class="field-price" value="{{ $item['estimated_price'] ?? 0 }}">
-                    <input type="hidden" name="items[{{ $index }}][item_type]" class="field-item-type" value="{{ $itemTypeValue }}">
-                    <input type="hidden" name="items[{{ $index }}][composition]" class="field-composition" value="{{ $item['composition'] ?? '' }}">
-
-                    <div class="row g-2 align-items-end">
+                    <div class="row g-2">
                         <div class="col-md-4">
                             <label class="form-label">Asset Name <span class="text-danger">*</span></label>
-                            <input type="text"
-                                   name="items[{{ $index }}][item_name]"
-                                   class="form-control field-item-name @error('items.'.$index.'.item_name') is-invalid @enderror"
-                                   value="{{ $item['item_name'] ?? '' }}"
-                                   placeholder="{{ $isMy ? 'Type to search your assets...' : 'Enter or search asset name' }}"
-                                   autocomplete="off"
-                                   required>
-                            @error('items.'.$index.'.item_name')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                            <input type="hidden" data-key="item_master_id">
+                            <input class="form-control" data-key="item_name" placeholder="Enter or search asset name" autocomplete="off" required>
+                            <span class="text-danger small item-error d-block"></span>
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Asset Type <span class="text-danger">*</span></label>
-                            <input type="text"
-                                   class="form-control field-item-type-new type-new-only bg-light"
-                                   value="{{ ! $isMy ? ($item['composition'] ?? '') : '' }}"
-                                   placeholder="Auto-filled"
-                                   readonly
-                                   autocomplete="off"
-                                   @disabled($isMy)>
-                            <input type="text"
-                                   class="form-control field-item-type-display type-my-only bg-light"
-                                   value="{{ $isMy ? $typeDisplay : '' }}"
-                                   placeholder="Auto-filled"
-                                   readonly
-                                   autocomplete="off"
-                                   @disabled(! $isMy)>
+                            <input class="form-control bg-light" data-field="asset_type_name" placeholder="Auto-filled" readonly>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label">Asset Category</label>
-                            <input type="hidden" name="items[{{ $index }}][category_id]" class="field-category" value="{{ $item['category_id'] ?? '' }}">
-                            <input type="text"
-                                   class="form-control field-category-display bg-light"
-                                   value="{{ $categoryName }}"
-                                   placeholder="Auto-filled"
-                                   readonly
-                                   autocomplete="off">
+                            <input class="form-control bg-light" data-field="category_name" placeholder="Auto-filled" readonly>
                         </div>
                         <div class="col-md-1">
                             <label class="form-label">Qty <span class="text-danger">*</span></label>
-                            <input type="text"
-                                   name="items[{{ $index }}][quantity]"
-                                   class="form-control field-quantity"
-                                   value="{{ $item['quantity'] ?? '1' }}"
-                                   placeholder="Type..."
-                                   inputmode="numeric"
-                                   autocomplete="off"
-                                   required>
+                            <input type="number" min="1" step="1" class="form-control" data-key="quantity" required>
+                            <span class="text-danger small quantity-error d-block"></span>
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Unit</label>
-                            <input type="text"
-                                   name="items[{{ $index }}][unit]"
-                                   class="form-control field-unit bg-light"
-                                   value="{{ $item['unit'] ?? 'Nos' }}"
-                                   placeholder="Auto-filled"
-                                   readonly
-                                   autocomplete="off">
+                            <input class="form-control bg-light" data-field="unit" placeholder="Nos" readonly>
                         </div>
-                    </div>
-
-                    <div class="new-asset-only mt-3">
-                        <label class="form-label">Remarks</label>
-                        <textarea name="items[{{ $index }}][item_remarks]"
-                                  class="form-control field-remarks-new"
-                                  rows="2"
-                                  placeholder="Remarks for new asset"
-                                  @disabled($isMy)>{{ $item['item_remarks'] ?? '' }}</textarea>
-                    </div>
-
-                    <div class="my-asset-only mt-3">
-                        <div class="row g-2">
-                            <div class="col-md-3">
-                                <label class="form-label">Asset Code</label>
-                                <input type="text" class="form-control field-asset-code" value="" placeholder="Auto-filled" readonly>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Serial No</label>
-                                <input type="text" class="form-control field-serial-no" value="" placeholder="Auto-filled" readonly>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Remarks</label>
-                                <textarea name="items[{{ $index }}][item_remarks]"
-                                          class="form-control field-remarks-my"
-                                          rows="2"
-                                          placeholder="Remarks for my asset"
-                                          @disabled(! $isMy)>{{ $item['item_remarks'] ?? '' }}</textarea>
-                            </div>
+                        <div class="col-12 mt-2">
+                            <label class="form-label">Remarks</label>
+                            <textarea class="form-control" data-key="item_remarks" maxlength="2000" rows="2" placeholder="Remarks for new asset"></textarea>
+                            <span class="text-danger small remarks-error d-block"></span>
                         </div>
                     </div>
                 </div>
-                @endforeach
-            </div>
+            </template>
 
             <div class="text-end mt-3">
                 <button type="submit" name="action" value="draft" class="btn btn-outline-secondary">Save Draft</button>
@@ -447,14 +311,14 @@
 @section('page-script')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    let itemIndex = {{ count($oldItems) }};
-    const categories = @json($categories->map(fn ($c) => ['id' => $c->id, 'name' => $c->category_name])->values());
-    const container = document.getElementById('items-container');
-    const itemSuggestUrl = @json(route('indents.items.suggest')); // item master catalog suggestions for New Assets mode
-    const myAssetSearchUrl = @json(route('indents.assets.search'));
-    const fieldSuggestUrl = @json(route('indents.fields.suggest'));
-    const csrfToken = @json(csrf_token());
 
+    const initialItems = {{ Illuminate\Support\Js::from($oldItems) }};
+    const messages = {{ Illuminate\Support\Js::from($errors->getMessages()) }};
+    const invalid = @json(\App\Services\Procurement\IndentCatalog::INVALID);
+    const container = document.getElementById('items-container');
+    const itemSuggestUrl = @json(route('indents.items.suggest'));
+    const indentId = @json(isset($indent) ? $indent->id : null);
+    const fieldSuggestUrl = @json(route('indents.fields.suggest'));
     function escHtml(value) {
         return String(value == null ? '' : value)
             .replace(/&/g, '&amp;')
@@ -464,119 +328,12 @@ document.addEventListener('DOMContentLoaded', function () {
             .replace(/'/g, '&#39;');
     }
 
-    function categoryOptions(selected) {
-        return categories.map(function (category) {
-            const isSelected = String(selected || '') === String(category.id) ? ' selected' : '';
-            return '<option value="' + category.id + '"' + isSelected + '>' + category.name + '</option>';
-        }).join('');
-    }
-
     function refreshRemoveButtons() {
         const rows = container.querySelectorAll('.item-row');
         rows.forEach(function (row) {
             const btn = row.querySelector('.remove-item-btn');
             if (btn) btn.disabled = rows.length === 1;
         });
-    }
-
-    function getGlobalMode() {
-        return container.dataset.mode === 'my' ? 'my' : 'new';
-    }
-
-    function setGlobalMode(mode) {
-        container.dataset.mode = mode;
-        document.querySelectorAll('#indent-mode-toggle .indent-mode-btn').forEach(function (btn) {
-            btn.classList.toggle('active', btn.dataset.mode === mode);
-        });
-        container.querySelectorAll('.item-row').forEach(function (row) {
-            row.dataset.mode = mode;
-            const input = row.querySelector('.item-mode-input');
-            if (input) input.value = mode;
-            const nameInput = row.querySelector('.field-item-name');
-            if (nameInput) {
-                nameInput.placeholder = mode === 'my'
-                    ? 'Type to search your assets...'
-                    : 'Enter or search asset name';
-                nameInput.setAttribute('autocomplete', 'off');
-                nameInput.dataset.allowSuggest = '1';
-            }
-            const typeDisplay = row.querySelector('.field-item-type-display');
-            const typeNew = row.querySelector('.field-item-type-new');
-            const typeHidden = row.querySelector('.field-item-type');
-            const composition = row.querySelector('.field-composition');
-            const categoryHidden = row.querySelector('.field-category');
-            const categoryDisplay = row.querySelector('.field-category-display');
-            const remarksNew = row.querySelector('.field-remarks-new');
-            const remarksMy = row.querySelector('.field-remarks-my');
-            if (remarksNew) remarksNew.disabled = mode === 'my';
-            if (remarksMy) remarksMy.disabled = mode !== 'my';
-            if (typeNew) {
-                typeNew.disabled = mode === 'my';
-                typeNew.placeholder = mode === 'new' ? 'Enter asset type' : 'Type to search...';
-            }
-            if (typeDisplay) {
-                typeDisplay.disabled = mode !== 'my';
-                typeDisplay.placeholder = 'Type to search...';
-            }
-            if (categoryDisplay) {
-                categoryDisplay.disabled = false;
-                categoryDisplay.placeholder = mode === 'my' ? 'Type to search...' : 'Enter category';
-                categoryDisplay.dataset.allowSuggest = '1';
-            }
-            if (mode === 'my') {
-                if (typeHidden) typeHidden.value = 'asset';
-                if (typeDisplay && (!typeDisplay.value || typeDisplay.value === 'Asset' || typeDisplay.value === 'Consumable')) {
-                    typeDisplay.value = composition && composition.value ? composition.value : '';
-                }
-            } else {
-                if (typeHidden) typeHidden.value = 'asset';
-                if (typeNew && composition && typeNew.value.trim() !== '') {
-                    composition.value = typeNew.value.trim();
-                }
-            }
-        });
-    }
-
-    function fillRowFromSuggestion(row, item) {
-        const name = row.querySelector('.field-item-name');
-        const category = row.querySelector('.field-category');
-        const categoryDisplay = row.querySelector('.field-category-display');
-        const itemType = row.querySelector('.field-item-type');
-        const itemTypeDisplay = row.querySelector('.field-item-type-display');
-        const composition = row.querySelector('.field-composition');
-        const unit = row.querySelector('.field-unit');
-        const quantity = row.querySelector('.field-quantity');
-        const assetCode = row.querySelector('.field-asset-code');
-        const serialNo = row.querySelector('.field-serial-no');
-        const remarks = row.querySelector(getGlobalMode() === 'my' ? '.field-remarks-my' : '.field-remarks-new');
-        const remarksNew = row.querySelector('.field-remarks-new');
-        const remarksMy = row.querySelector('.field-remarks-my');
-
-        if (name && item.item_name != null) name.value = item.item_name;
-        if (category) category.value = item.category_id || '';
-        if (categoryDisplay) {
-            categoryDisplay.value = item.category_name
-                || (item.category_id
-                    ? ((categories.find(function (c) { return String(c.id) === String(item.category_id); }) || {}).name || '')
-                    : '');
-        }
-
-        if (itemType) itemType.value = item.item_type || 'asset';
-        const typeName = item.asset_type_name || item.composition || '';
-        if (itemTypeDisplay) itemTypeDisplay.value = typeName;
-        const typeNew = row.querySelector('.field-item-type-new');
-        if (typeNew) typeNew.value = typeName;
-        if (composition) composition.value = typeName;
-
-        if (unit) unit.value = item.unit || 'Nos';
-        if (quantity) quantity.value = item.quantity != null ? item.quantity : (quantity.value || 1);
-        if (assetCode) assetCode.value = item.asset_code || '';
-        if (serialNo) serialNo.value = item.serial_no || '';
-        if (item.item_remarks != null) {
-            if (remarks) remarks.value = item.item_remarks;
-            if (remarksNew) remarksNew.value = item.item_remarks;
-            if (remarksMy) remarksMy.value = item.item_remarks;
-        }
     }
 
     function createDropdown() {
@@ -607,6 +364,8 @@ document.addEventListener('DOMContentLoaded', function () {
         let currentItems = [];
 
         function hideDropdown() {
+            ++requestToken;
+            clearTimeout(debounceTimer);
             if (dropdown) {
                 dropdown.remove();
                 dropdown = null;
@@ -664,11 +423,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 btn.type = 'button';
                 btn.className = 'item-suggest-option';
                 btn.setAttribute('role', 'option');
-                const title = item.item_name || item.label || item.value || '';
+                const title = item.item_master_id ? item.item_name : (item.label || item.value || '');
                 const meta = item.meta || '';
                 btn.innerHTML =
                     '<span class="item-suggest-title">' + escHtml(title) + '</span>' +
                     (meta ? '<span class="item-suggest-meta">' + escHtml(meta) + '</span>' : '');
+                if (item.item_master_id) {
+                    btn.innerHTML += '<span class="item-suggest-meta ' + stockColor(item) + '">Branch Stock: ' + escHtml(stockText(item)) + '</span>';
+                }
                 btn.addEventListener('mousedown', function (e) {
                     e.preventDefault();
                     selectItem(item);
@@ -693,7 +455,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 credentials: 'same-origin'
             })
-                .then(function (r) { return r.json(); })
+                .then(function (r) { if (!r.ok) throw Error(); return r.json(); })
                 .then(function (data) {
                     if (token !== requestToken) return;
                     const results = data.results || [];
@@ -703,12 +465,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 .catch(function () {
                     if (token !== requestToken) return;
                     if (typeof options.onResults === 'function') options.onResults([]);
-                    renderSuggestions([]);
+                    ensureDropdown().textContent = 'Search unavailable. Please try again.';
                 });
         }
 
         inputEl.addEventListener('input', function () {
-            clearTimeout(debounceTimer);
+            hideDropdown();
             debounceTimer = setTimeout(function () {
                 fetchSuggestions(inputEl.value.trim());
             }, 220);
@@ -742,6 +504,7 @@ document.addEventListener('DOMContentLoaded', function () {
             setTimeout(hideDropdown, 150);
         });
 
+        if (options.buildUrl === lookupUrl) store.addEventListener('change', hideDropdown);
         window.addEventListener('scroll', function () {
             if (dropdown) positionDropdown(dropdown, inputEl);
         }, true);
@@ -750,218 +513,129 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    function wireRow(row) {
-        if (!row || row.dataset.wired === '1') return;
-        row.dataset.wired = '1';
+    const store = document.getElementById('to_store_id');
+    let nextIndex = 0;
 
-        const nameInput = row.querySelector('.field-item-name');
-        const unitInput = row.querySelector('.field-unit');
-        const quantityInput = row.querySelector('.field-quantity');
-        const typeDisplay = row.querySelector('.field-item-type-display');
-        const typeHidden = row.querySelector('.field-item-type');
-        const composition = row.querySelector('.field-composition');
-        const categoryDisplay = row.querySelector('.field-category-display');
-        const categoryHidden = row.querySelector('.field-category');
+    function stockText(item) {
+        return item.stock == null ? 'Unavailable' : item.stock + ' ' + item.unit;
+    }
 
-        initSuggestions(nameInput, {
-            emptyText: 'No matching assets found',
-            shouldFetch: function () {
-                return nameInput.dataset.allowSuggest !== '0';
-            },
-            buildUrl: function (term) {
-                if (getGlobalMode() === 'new') {
-                    return itemSuggestUrl + '?q=' + encodeURIComponent(term || '') + '&limit=500';
-                }
-                return myAssetSearchUrl + '?q=' + encodeURIComponent(term || '') + '&limit=20';
-            },
-            onSelect: function (item) {
-                fillRowFromSuggestion(row, item);
+    function stockColor(item) {
+        return item.stock == null ? 'text-muted' : (item.stock > 0 ? 'text-success' : 'text-danger');
+    }
+
+    function display(row, item) {
+        row.querySelectorAll('[data-field]').forEach(function (field) {
+            field.value = item?.[field.dataset.field] || '';
+            if (field.dataset.field === 'stock') {
+                field.value = item ? stockText(item) : '';
+                field.className = 'form-control bg-light ' + (item ? stockColor(item) : '');
             }
         });
-        if (nameInput) {
-            nameInput.dataset.allowSuggest = '1';
-            nameInput.setAttribute('autocomplete', 'off');
+    }
+
+    function lookupUrl(term, ids = []) {
+        const url = new URL(itemSuggestUrl, location.href);
+        url.searchParams.set('q', term);
+        url.searchParams.set('to_store_id', store.value);
+        if (indentId) url.searchParams.set('indent_id', indentId);
+        ids.forEach(id => url.searchParams.append('ids[]', id));
+        return url;
+    }
+
+    async function refresh(rows) {
+        const pending = [];
+        for (const row of rows) {
+            const id = row.querySelector('[data-key=item_master_id]').value;
+            if (!id) continue;
+            const stock = row.querySelector('[data-field=stock]');
+            if (stock) {
+                stock.value = store.value ? 'Loading...' : 'Select To Store';
+                stock.className = 'form-control bg-light text-muted';
+            }
+            const token = row.lookup = Symbol();
+            pending.push({row, id, stock, token});
         }
-
-        initSuggestions(typeDisplay, {
-            emptyText: 'No matching asset type',
-            shouldFetch: function () {
-                return getGlobalMode() === 'my';
-            },
-            buildUrl: function (term) {
-                return fieldSuggestUrl + '?field=asset_type&q=' + encodeURIComponent(term || '') + '&limit=20';
-            },
-            onSelect: function (item) {
-                if (typeHidden) typeHidden.value = 'asset';
-                if (composition) composition.value = item.value || item.label || '';
-                if (typeDisplay) typeDisplay.value = item.label || item.value || '';
-            }
-        });
-
-        const typeNew = row.querySelector('.field-item-type-new');
-        if (typeNew) {
-            typeNew.addEventListener('input', function () {
-                if (getGlobalMode() !== 'new') return;
-                if (typeHidden) typeHidden.value = 'asset';
-                if (composition) composition.value = typeNew.value.trim();
-            });
-        }
-
-        initSuggestions(categoryDisplay, {
-            emptyText: 'No matching category',
-            shouldFetch: function () {
-                return categoryDisplay.dataset.allowSuggest !== '0';
-            },
-            buildUrl: function (term) {
-                return fieldSuggestUrl + '?field=category&q=' + encodeURIComponent(term || '') + '&limit=20';
-            },
-            onSelect: function (item) {
-                if (categoryHidden) categoryHidden.value = item.value || item.category_id || '';
-                if (categoryDisplay) categoryDisplay.value = item.label || '';
-            }
-        });
-        if (categoryDisplay) {
-            categoryDisplay.dataset.allowSuggest = '1';
-        }
-
-        initSuggestions(quantityInput, {
-            emptyText: 'No quantity suggestions',
-            buildUrl: function (term) {
-                return fieldSuggestUrl + '?field=quantity&q=' + encodeURIComponent(term || '') + '&limit=15';
-            },
-            onSelect: function (item) {
-                quantityInput.value = item.value || item.label || '';
-            }
-        });
-
-        initSuggestions(unitInput, {
-            emptyText: 'No unit suggestions',
-            buildUrl: function (term) {
-                return fieldSuggestUrl + '?field=unit&q=' + encodeURIComponent(term || '') + '&limit=15';
-            },
-            onSelect: function (item) {
-                unitInput.value = item.value || item.label || '';
-            }
-        });
-
-        if (typeDisplay && typeHidden) {
-            typeDisplay.addEventListener('input', function () {
-                if (getGlobalMode() !== 'my') return;
-                if (composition) composition.value = typeDisplay.value.trim();
-                typeHidden.value = 'asset';
-            });
-            typeDisplay.addEventListener('focus', function () {
-                if (getGlobalMode() !== 'my') {
-                    document.querySelectorAll('.item-suggest-dropdown').forEach(function (el) { el.remove(); });
+        while (pending.length) {
+            const batch = pending.splice(0, 100);
+            try {
+                const response = await fetch(lookupUrl('', batch.map(entry => entry.id)), {
+                    headers: {Accept: 'application/json'}, cache: 'no-store'
+                });
+                if (!response.ok) throw Error();
+                const {results} = await response.json();
+                for (const {row, id, token} of batch) {
+                    if (row.lookup !== token) continue;
+                    const item = results.find(result => String(result.item_master_id) === id);
+                    if (!item || item.item_name !== row.querySelector('[data-key=item_name]').value) {
+                        row.invalidate();
+                    } else {
+                        display(row, item);
+                    }
                 }
-            });
-        }
-
-        if (categoryDisplay && categoryHidden) {
-            categoryDisplay.addEventListener('input', function () {
-                if (getGlobalMode() !== 'my') {
-                    // Free-text in New Assets — clear catalog id so typed text is not treated as a selection.
-                    categoryHidden.value = '';
-                    return;
-                }
-                if (!categoryDisplay.value.trim()) {
-                    categoryHidden.value = '';
-                }
-            });
-            categoryDisplay.addEventListener('focus', function () {
-                if (getGlobalMode() !== 'my') {
-                    document.querySelectorAll('.item-suggest-dropdown').forEach(function (el) { el.remove(); });
-                }
-            });
+            } catch {
+                batch.forEach(({row, token, stock}) => {
+                    if (row.lookup === token && stock) stock.value = 'Unavailable';
+                });
+            }
         }
     }
 
-    function buildItemRowHtml(index) {
-        const mode = getGlobalMode();
-        return '' +
-            '<div class="d-flex justify-content-end mb-2">' +
-                '<button type="button" class="btn btn-outline-danger btn-sm remove-item-btn"><i class="bx bx-trash"></i></button>' +
-            '</div>' +
-            '<input type="hidden" name="items[' + index + '][item_mode]" class="item-mode-input" value="' + mode + '">' +
-            '<input type="hidden" name="items[' + index + '][estimated_price]" class="field-price" value="0">' +
-            '<input type="hidden" name="items[' + index + '][item_type]" class="field-item-type" value="asset">' +
-            '<input type="hidden" name="items[' + index + '][composition]" class="field-composition" value="">' +
-            '<div class="row g-2 align-items-end">' +
-                '<div class="col-md-4">' +
-                    '<label class="form-label">Asset Name <span class="text-danger">*</span></label>' +
-                    '<input type="text" name="items[' + index + '][item_name]" class="form-control field-item-name" placeholder="' + (mode === 'my' ? 'Type to search your assets...' : 'Enter or search asset name') + '" autocomplete="off" data-allow-suggest="1" required>' +
-                '</div>' +
-                '<div class="col-md-2">' +
-                    '<label class="form-label">Asset Type <span class="text-danger">*</span></label>' +
-                    '<input type="text" class="form-control field-item-type-new type-new-only bg-light" value="" placeholder="Auto-filled" readonly autocomplete="off"' + (mode === 'my' ? ' disabled' : '') + '>' +
-                    '<input type="text" class="form-control field-item-type-display type-my-only bg-light" value="" placeholder="Auto-filled" readonly autocomplete="off"' + (mode === 'new' ? ' disabled' : '') + '>' +
-                '</div>' +
-                '<div class="col-md-3">' +
-                    '<label class="form-label">Asset Category</label>' +
-                    '<input type="hidden" name="items[' + index + '][category_id]" class="field-category" value="">' +
-                    '<input type="text" class="form-control field-category-display bg-light" value="" placeholder="Auto-filled" readonly autocomplete="off">' +
-                '</div>' +
-                '<div class="col-md-1">' +
-                    '<label class="form-label">Qty <span class="text-danger">*</span></label>' +
-                    '<input type="text" name="items[' + index + '][quantity]" class="form-control field-quantity" value="1" placeholder="Type..." inputmode="numeric" autocomplete="off" required>' +
-                '</div>' +
-                '<div class="col-md-2">' +
-                    '<label class="form-label">Unit</label>' +
-                    '<input type="text" name="items[' + index + '][unit]" class="form-control field-unit bg-light" value="Nos" placeholder="Auto-filled" readonly autocomplete="off">' +
-                '</div>' +
-            '</div>' +
-            '<div class="new-asset-only mt-3">' +
-                '<label class="form-label">Remarks</label>' +
-                '<textarea name="items[' + index + '][item_remarks]" class="form-control field-remarks-new" rows="2" placeholder="Remarks for new asset"' + (mode === 'my' ? ' disabled' : '') + '></textarea>' +
-            '</div>' +
-            '<div class="my-asset-only mt-3">' +
-                '<div class="row g-2">' +
-                    '<div class="col-md-3">' +
-                        '<label class="form-label">Asset Code</label>' +
-                        '<input type="text" class="form-control field-asset-code" value="" placeholder="Auto-filled" readonly>' +
-                    '</div>' +
-                    '<div class="col-md-3">' +
-                        '<label class="form-label">Serial No</label>' +
-                        '<input type="text" class="form-control field-serial-no" value="" placeholder="Auto-filled" readonly>' +
-                    '</div>' +
-                    '<div class="col-md-6">' +
-                        '<label class="form-label">Remarks</label>' +
-                        '<textarea name="items[' + index + '][item_remarks]" class="form-control field-remarks-my" rows="2" placeholder="Remarks for my asset"' + (mode === 'new' ? ' disabled' : '') + '></textarea>' +
-                    '</div>' +
-                '</div>' +
-            '</div>';
-    }
-
-    document.getElementById('add-item-btn').addEventListener('click', function () {
-        const row = document.createElement('div');
-        row.className = 'border rounded p-3 mb-3 item-row';
-        row.dataset.mode = getGlobalMode();
-        row.innerHTML = buildItemRowHtml(itemIndex);
+    function addRow(values = {}, key = nextIndex) {
+        const row = document.getElementById('indent-line').content.firstElementChild.cloneNode(true);
+        const index = nextIndex++;
+        row.querySelectorAll('[data-key]').forEach(input => {
+            const field = input.dataset.key;
+            input.name = 'items[' + index + '][' + field + ']';
+            input.value = values[field] ?? (field === 'quantity' ? 1 : '');
+        });
         container.appendChild(row);
-        wireRow(row);
-        itemIndex++;
-        refreshRemoveButtons();
-    });
-
-    const modeToggle = document.getElementById('indent-mode-toggle');
-    if (modeToggle) {
-        modeToggle.addEventListener('click', function (e) {
-            const modeBtn = e.target.closest('.indent-mode-btn');
-            if (!modeBtn) return;
-            setGlobalMode(modeBtn.dataset.mode);
+        const name = row.querySelector('[data-key=item_name]');
+        const id = row.querySelector('[data-key=item_master_id]');
+        const error = row.querySelector('.item-error');
+        const message = field => messages['items.' + key + '.' + field]?.[0] || '';
+        error.textContent = message('item_name') || message('item_master_id');
+        row.querySelector('.quantity-error').textContent = message('quantity');
+        row.querySelector('.remarks-error').textContent = message('item_remarks');
+        row.invalidate = function () {
+            row.lookup = null;
+            id.value = '';
+            display(row, null);
+            name.setCustomValidity(invalid);
+            error.textContent = invalid;
+        };
+        if (!id.value && name.value) row.invalidate();
+        name.addEventListener('input', () => {
+            row.invalidate();
+            error.textContent = '';
         });
+        name.addEventListener('invalid', () => error.textContent = invalid);
+        initSuggestions(name, {
+            emptyText: invalid,
+            buildUrl: lookupUrl,
+            onSelect(item) {
+                name.value = item.item_name;
+                id.value = item.item_master_id;
+                error.textContent = '';
+                name.setCustomValidity('');
+                display(row, item);
+                refresh([row]);
+            }
+        });
+        refreshRemoveButtons();
     }
 
+    Object.entries(initialItems).forEach(([key, item]) => addRow(item, key));
+    if (!container.children.length) addRow();
+    document.getElementById('add-item-btn').addEventListener('click', () => addRow());
+    store.addEventListener('change', () => refresh(container.children));
+    refresh(container.children);
     container.addEventListener('click', function (e) {
         const removeBtn = e.target.closest('.remove-item-btn');
         if (!removeBtn || removeBtn.disabled) return;
         removeBtn.closest('.item-row').remove();
         refreshRemoveButtons();
     });
-
-    container.querySelectorAll('.item-row').forEach(wireRow);
-    refreshRemoveButtons();
-
     function wireHeaderField(displayEl, hiddenEl, field, onSelect, extraQueryFn) {
         if (!displayEl) return;
         initSuggestions(displayEl, {

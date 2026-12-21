@@ -30,6 +30,8 @@ class IndentApprovalService
                 throw new ProcurementException('Only draft or sent-back indents can be submitted.');
             }
 
+            app(IndentCatalog::class)->checkSubmission($locked, $actor);
+
             $levelsRequired = $this->resolveLevelsRequired($locked);
             $firstLevel = $this->firstActiveLevel();
 

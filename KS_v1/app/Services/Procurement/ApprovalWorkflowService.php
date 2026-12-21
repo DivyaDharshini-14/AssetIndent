@@ -134,6 +134,8 @@ class ApprovalWorkflowService
                 throw new ProcurementException('Only draft or sent-back indents can be submitted.');
             }
 
+            app(IndentCatalog::class)->checkSubmission($locked, $actor);
+
             $template = $this->resolveTemplate($locked);
             $fromStatus = $locked->status->value;
 
