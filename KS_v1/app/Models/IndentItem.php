@@ -11,6 +11,7 @@ class IndentItem extends Model
 {
     protected $fillable = [
         'indent_id',
+        'item_master_id',
         'item_name',
         'category_id',
         'description',
@@ -36,6 +37,11 @@ class IndentItem extends Model
     public function indent(): BelongsTo
     {
         return $this->belongsTo(Indent::class);
+    }
+
+    public function itemMaster(): BelongsTo
+    {
+        return $this->belongsTo(ItemMaster::class);
     }
 
     public function category(): BelongsTo

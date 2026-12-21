@@ -644,6 +644,12 @@ class Asset extends Model
          return $status === AssetStatus::AVAILABLE;
      }
 
+    public function scopeAvailableForTransfer($query)
+    {
+        return $query->whereIn('assets.status', [AssetStatus::AVAILABLE->value, 'available'])
+            ->whereDoesntHave('assignments', fn ($q) => $q->where('transfer_status', AssetAssignment::IN_TRANSIT));
+    }
+
      /**
       * Count available assets by case-insensitive item name (matching PR Transfer from Store).
       *
@@ -661,8 +667,7 @@ class Asset extends Model
              return [];
          }
 
-         return static::query()
-             ->whereIn('status', [AssetStatus::AVAILABLE->value, 'available'])
+         return static::availableForTransfer()
              ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(asset_name))'), $normalized)
              ->selectRaw('LOWER(TRIM(asset_name)) as normalized_name, COUNT(*) as available_count')
              ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(asset_name))'))

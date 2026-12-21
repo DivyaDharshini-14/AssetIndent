@@ -13,6 +13,7 @@ use App\Models\Department;
 use App\Models\Indent;
 use App\Models\IndentItem;
 use App\Models\ItemMaster;
+use App\Services\Procurement\IndentCatalog;
 use App\Services\Procurement\ApprovalWorkflowService;
 use App\Services\Procurement\DocumentNumberGenerator;
 use App\Services\Procurement\Exceptions\ProcurementException;
@@ -30,6 +31,7 @@ use Maatwebsite\Excel\Facades\Excel;
 class IndentController extends Controller
 {
     public function __construct(
+        private readonly IndentCatalog $catalog,
         private readonly ApprovalWorkflowService $workflow,
         private readonly ReportPdfExportService $pdf,
         private readonly DocumentNumberGenerator $documentNumbers,
@@ -139,42 +141,31 @@ class IndentController extends Controller
 
     public function suggestItems(Request $request): JsonResponse
     {
-        $q = trim((string) $request->query('q', ''));
-        $limit = min(max((int) $request->query('limit', 500), 1), 1000);
-        $results = collect();
-
-        $itemMasters = ItemMaster::query()
-            ->active()
-            ->with(['category:id,category_name', 'assetType:id,asset_type_name'])
-            ->when($q !== '', fn ($query) => $query->where(function ($inner) use ($q) {
-                $inner->where('item_name', 'like', "%{$q}%")
-                      ->orWhere('item_code', 'like', "%{$q}%");
-            }))
-            ->orderBy('item_name')
-            ->limit($limit)
-            ->get();
-
-        foreach ($itemMasters as $item) {
-            $results->push([
-                'source' => 'item_master',
-                'item_name' => $item->item_name,
-                'category_id' => $item->category_id,
-                'category_name' => $item->category?->category_name,
-                'asset_type_id' => $item->asset_type_id,
-                'asset_type_name' => $item->assetType?->asset_type_name,
-                'item_type' => 'asset',
-                'unit' => $item->uom ?? 'Nos',
-                'description' => $item->description,
-                'meta' => 'Item Master' . ($item->assetType ? ' | ' . $item->assetType->asset_type_name : '') . ($item->category ? ' / ' . $item->category->category_name : ''),
-            ]);
+        $data = $request->validate([
+            'q' => 'nullable|string|max:255',
+            'to_store_id' => 'nullable|integer|min:1',
+            'indent_id' => 'nullable|integer|min:1',
+            'ids' => 'sometimes|array|min:1|max:100',
+            'ids.*' => 'integer|min:1',
+        ]);
+        $store = $request->integer('to_store_id') ?: null;
+        if ($store) {
+            $this->catalog->checkDestination($request->user(), $store);
         }
 
-        return response()->json([
-            'results' => $results
-                ->unique(fn ($row) => strtolower((string) $row['item_name']))
-                ->take($limit)
-                ->values(),
-        ]);
+        $scopeUser = ! empty($data['indent_id'])
+            ? Indent::with('requestedBy')->find($data['indent_id'])?->requestedBy
+            : $request->user();
+
+        $term = trim($data['q'] ?? '');
+        $items = ItemMaster::active()->with(['category', 'assetType'])
+            ->when(isset($data['ids']), fn ($query) => $query->whereKey($data['ids']))
+            ->when($term !== '', fn ($query) => $query->where(fn ($inner) => $inner
+                ->where('item_name', 'like', "%{$term}%")->orWhere('item_code', 'like', "%{$term}%")))
+            ->orderBy('item_name')->orderBy('item_code')->limit(100)->get();
+
+        return response()->json(['results' => $this->catalog->suggestions($items, $scopeUser, $store)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function searchMyAssets(Request $request): JsonResponse
@@ -272,8 +263,8 @@ class IndentController extends Controller
         $indent = $this->documentNumbers->allocate('indent', Indent::class, 'indent_no', function (string $indentNo) use ($validated, $request) {
             $now = now();
             $isUrgent = $request->boolean('is_urgent') || ($validated['priority'] ?? '') === 'Urgent';
-            $categoryId = $validated['item_category_id']
-                ?? collect($validated['items'])->pluck('category_id')->filter()->first();
+            $validated['items'] = $this->catalog->validateLines($validated['items']);
+            $categoryId = reset($validated['items'])['category_id'];
 
             $indent = Indent::create([
                 'indent_no' => $indentNo,
@@ -299,6 +290,7 @@ class IndentController extends Controller
                 $qty = (int) $item['quantity'];
 
                 $indent->items()->create([
+                    'item_master_id' => $item['item_master_id'],
                     'item_name' => $item['item_name'],
                     'category_id' => $item['category_id'] ?? $categoryId,
                     'item_type' => $item['item_type'] ?? null,
@@ -371,7 +363,7 @@ class IndentController extends Controller
                 'purchase-requisitions:proceed-to-rfq',
             ]);
         $availableInStoreByName = $canSeeAvailableInStore
-            ? Asset::availableCountsByNames($indent->items->pluck('item_name')->all())
+            ? $this->catalog->availableCountsForIndent($indent)
             : [];
         $awaitingAssigneeLabel = $indent->statusEnum()?->isPendingApproval()
             ? $this->workflow->currentAssigneeDisplay($indent)
@@ -529,8 +521,8 @@ class IndentController extends Controller
 
         $updated = DB::transaction(function () use ($indent, $validated, $request) {
             $isUrgent = $request->boolean('is_urgent') || ($validated['priority'] ?? '') === 'Urgent';
-            $categoryId = $validated['item_category_id']
-                ?? collect($validated['items'])->pluck('category_id')->filter()->first();
+            $validated['items'] = $this->catalog->validateLines($validated['items']);
+            $categoryId = reset($validated['items'])['category_id'];
 
             $indent->update([
                 'department_id' => $validated['from_store_id'] ?? $validated['department_id'],
@@ -560,6 +552,7 @@ class IndentController extends Controller
                 $qty = (int) $item['quantity'];
 
                 $indent->items()->create([
+                    'item_master_id' => $item['item_master_id'],
                     'item_name' => $item['item_name'],
                     'category_id' => $item['category_id'] ?? $categoryId,
                     'item_type' => $item['item_type'] ?? null,
@@ -731,7 +724,7 @@ class IndentController extends Controller
 
         [$assignedFrom, $allowFromSearch] = $this->resolveFromStoreConfig($requester);
         if ($allowFromSearch) {
-            $departmentRule = Rule::exists('departments', 'id');
+            $departmentRule = Rule::exists('departments', 'id')->where('status', 'active');
         } else {
             $allowedFromIds = $assignedFrom->pluck('id')->all();
             if ($allowedFromIds === []) {
@@ -754,6 +747,8 @@ class IndentController extends Controller
             'purpose' => 'required|string|max:2000',
             'remarks' => 'nullable|string|max:2000',
             'items' => 'required|array|min:1',
+            'items.*' => 'required|array',
+            'items.*.item_master_id' => 'required|integer|min:1',
             'items.*.item_name' => 'required|string|max:255',
             'items.*.category_id' => 'nullable|integer|exists:asset_categories,id',
             'items.*.item_type' => 'nullable|in:asset,consumable',
@@ -765,9 +760,13 @@ class IndentController extends Controller
             'items.*.unit' => 'nullable|string|max:50',
             'items.*.estimated_price' => 'nullable|numeric|min:0',
         ], [
+            'items.*.item_master_id.*' => IndentCatalog::INVALID,
+            'items.*.item_name.*' => IndentCatalog::INVALID,
             'to_store_id.in' => 'Selected To Store is not in the requester\'s allowed stores list.',
             'to_store_id.different' => 'From Store cannot equal To Store.',
         ]);
+
+        $this->catalog->checkStores($request->user(), $data['from_store_id'], $data['to_store_id']);
 
         return $data;
     }
