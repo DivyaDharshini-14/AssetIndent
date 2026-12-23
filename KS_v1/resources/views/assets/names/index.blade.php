@@ -27,8 +27,8 @@
           <option value="inactive" {{ ($status ?? '') === 'inactive' ? 'selected' : '' }}>Inactive</option>
         </select>
       </div>
-      <div class="col-md-3">
-        <button class="btn btn-outline-primary" type="submit">Search</button>
+      <div class="col-md-3 col-12 d-flex align-items-end">
+        @include('partials.filter-actions', ['resetUrl' => route('asset-names.index')])
       </div>
     </form>
   </div>

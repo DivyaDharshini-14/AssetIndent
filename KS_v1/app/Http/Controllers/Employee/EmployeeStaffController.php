@@ -10,12 +10,21 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class EmployeeStaffController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
+            'employee_status' => ['nullable', 'in:active,inactive'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
         $employees = User::query()
             ->with(['designation', 'companies'])
             ->where('id', '!=', 1)
@@ -23,10 +32,23 @@ class EmployeeStaffController extends Controller
                 $q->where('is_user', '!=', 'yes')
                     ->orWhereNull('is_user');
             })
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('emp_code', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('mobile_number', 'like', "%{$search}%");
+                });
+            })
+            ->when($filters['company_id'] ?? null, fn ($q, $companyId) => $q->whereHas('companies', fn ($c) => $c->where('companies.id', $companyId)))
+            ->when($filters['employee_status'] ?? null, fn ($q, $status) => $q->where('employee_status', $status))
             ->orderByDesc('id')
-            ->paginate(50);
+            ->paginate(50)
+            ->withQueryString();
 
-        return view('employee-staff.index', compact('employees'));
+        $companies = Company::orderBy('name')->get(['id', 'name']);
+
+        return view('employee-staff.index', compact('employees', 'companies'));
     }
 
     public function create(): View

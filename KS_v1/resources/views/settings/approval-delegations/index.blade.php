@@ -93,6 +93,39 @@
     </div>
 </div>
 
+<div class="card mb-4">
+    <div class="card-header pb-0">
+        <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+        <form method="GET" action="{{ route('approval-delegations.index') }}" class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Search</label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Approver, Delegate, or Reason">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Status</label>
+                <select name="is_active" class="form-select">
+                    <option value="">All</option>
+                    <option value="1" @selected(request('is_active') === '1')>Active</option>
+                    <option value="0" @selected(request('is_active') === '0')>Inactive</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">From Date</label>
+                <input type="date" name="from_date" class="form-control" value="{{ request('from_date') }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">To Date</label>
+                <input type="date" name="to_date" class="form-control" value="{{ request('to_date') }}">
+            </div>
+            <div class="col-md-2 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('approval-delegations.index')])
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header">
         <h5 class="mb-0">Delegation History</h5>

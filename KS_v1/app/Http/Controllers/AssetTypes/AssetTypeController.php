@@ -13,11 +13,26 @@ class AssetTypeController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $assetTypes=AssetType::OrderBy('id','DESC')->get();
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'category_id' => ['nullable', 'integer', 'exists:asset_categories,id'],
+            'status' => ['nullable', 'in:active,inactive'],
+        ]);
 
-        return view('assettype.index',compact('assetTypes'));
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $assetTypes = AssetType::with(['category', 'subCategory'])
+            ->when($search !== '', fn ($q) => $q->where('asset_type_name', 'like', "%{$search}%"))
+            ->when($filters['category_id'] ?? null, fn ($q, $categoryId) => $q->where('category_id', $categoryId))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->orderBy('id', 'DESC')
+            ->get();
+
+        $categories = AssetCategory::whereNull('parent_id')->orderBy('category_name')->get(['id', 'category_name']);
+
+        return view('assettype.index', compact('assetTypes', 'categories'));
     }
 
     /**

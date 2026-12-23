@@ -86,10 +86,8 @@
                         <option value="inactive" {{ request('status') == 'inactive' ? 'selected' : '' }}>Inactive</option>
                     </select>
                 </div>
-                <div class="col-md-1 d-flex align-items-end">
-                    <button type="submit" class="btn btn-primary w-100">
-                        <i class="bx bx-search"></i>
-                    </button>
+                <div class="col-md-3 col-12 d-flex align-items-end">
+                    @include('partials.filter-actions', ['resetUrl' => route('branch.index')])
                 </div>
             </form>
         </div>

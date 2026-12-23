@@ -10,13 +10,10 @@
     </div>
   </div>
   <div class="row mb-3">
-    <div class="col-md-6">
-      <form method="GET" action="{{ route('permissions.index') }}" class="d-flex gap-2">
-        <input type="search" name="q" class="form-control" placeholder="Search permissions (e.g. purchase-order, indent, grn)" value="{{ request('q') }}">
-        <button class="btn btn-outline-primary" type="submit">Search</button>
-        @if (request('q'))
-          <a href="{{ route('permissions.index') }}" class="btn btn-outline-secondary">Clear</a>
-        @endif
+    <div class="col-md-8">
+      <form method="GET" action="{{ route('permissions.index') }}" class="d-flex flex-wrap gap-2 align-items-end">
+        <input type="search" name="q" class="form-control flex-grow-1" style="max-width: 360px;" placeholder="Search permissions (e.g. purchase-order, indent, grn)" value="{{ request('q') }}">
+        @include('partials.filter-actions', ['resetUrl' => route('permissions.index')])
       </form>
     </div>
   </div>

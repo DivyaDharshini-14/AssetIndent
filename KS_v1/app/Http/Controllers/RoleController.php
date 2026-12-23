@@ -9,9 +9,24 @@ use Spatie\Permission\Models\Role;
 
 class RoleController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $roles = Role::orderBy('id', 'desc')->paginate(15);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $search = trim((string) ($filters['q'] ?? ''));
+
+        $roles = Role::withCount('permissions')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%");
+                });
+            })
+            ->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString();
 
         return view('master.roles.index', compact('roles'));
     }

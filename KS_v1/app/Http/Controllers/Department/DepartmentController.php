@@ -11,9 +11,23 @@ use Illuminate\Support\Facades\DB;
 class DepartmentController extends Controller
 {
 
-    public function index()
+    public function index(Request $request)
     {
-        $departments = Department::orderByDesc('id')->paginate(50);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'is_default_store' => ['nullable', 'in:1,0'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $departments = Department::query()
+            ->when($search !== '', fn ($q) => $q->where('department_name', 'like', "%{$search}%"))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when(isset($filters['is_default_store']) && $filters['is_default_store'] !== '', fn ($q) => $q->where('is_default_store', $filters['is_default_store'] === '1'))
+            ->orderByDesc('id')
+            ->paginate(50)
+            ->withQueryString();
 
         return view('department.index', compact('departments'));
     }

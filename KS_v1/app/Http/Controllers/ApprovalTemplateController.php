@@ -14,9 +14,23 @@ use Spatie\Permission\Models\Role;
 
 class ApprovalTemplateController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'module' => ['nullable', 'in:indent,po'],
+            'category_id' => ['nullable', 'integer', 'exists:asset_categories,id'],
+            'is_active' => ['nullable', 'in:1,0'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
         $templates = ApprovalTemplate::with(['category', 'steps.approver'])
+            ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+            ->when(($filters['module'] ?? null) === 'po', fn ($q) => $q->where('module', ApprovalTemplate::MODULE_PO))
+            ->when(($filters['module'] ?? null) === 'indent', fn ($q) => $q->whereNull('module'))
+            ->when($filters['category_id'] ?? null, fn ($q, $catId) => $q->where('category_id', $catId))
+            ->when(isset($filters['is_active']) && $filters['is_active'] !== '', fn ($q) => $q->where('is_active', $filters['is_active'] === '1'))
             ->orderByRaw("CASE WHEN module = 'po' THEN 1 ELSE 0 END")
             ->orderByRaw('category_id IS NULL')
             ->orderBy('name')

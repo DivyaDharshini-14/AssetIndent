@@ -9,9 +9,20 @@
       <a href="{{ route('roles.create') }}" class="btn btn-primary">Create Role</a>
     </div>
   </div>
-  <div class="row mb-3">
-    <div class="col-md-4">
-      @include('partials.live-search', ['target' => '.table tbody', 'value' => request('q', '')])
+  <div class="card mb-4">
+    <div class="card-header pb-0">
+      <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+      <form method="GET" action="{{ route('roles.index') }}" class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label">Search Role</label>
+          <input type="text" name="q" class="form-control" value="{{ request('q') }}" placeholder="Role name or description">
+        </div>
+        <div class="col-md-4 col-12 d-flex align-items-end">
+          @include('partials.filter-actions', ['resetUrl' => route('roles.index')])
+        </div>
+      </form>
     </div>
   </div>
   <div class="card">

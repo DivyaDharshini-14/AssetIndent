@@ -60,11 +60,8 @@
                 <label class="form-label">Date To</label>
                 <input type="date" name="date_to" class="form-control" value="{{ $filters['date_to'] ?? '' }}">
             </div>
-            <div class="col-md-1 d-flex align-items-end gap-2">
-                <button type="submit" class="btn btn-primary w-100" title="Search"><i class="bx bx-search"></i></button>
-            </div>
-            <div class="col-12">
-                <a href="{{ route('purchase-requisitions.index') }}" class="btn btn-secondary btn-sm">Reset Filters</a>
+            <div class="col-md-3 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('purchase-requisitions.index')])
             </div>
         </form>
     </div>

@@ -7,9 +7,21 @@ use Illuminate\Http\Request;
 use App\Http\Requests\Designation\DesignationRequest;
 class DesignationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $designations = Designation::orderByDesc('id')->paginate(50);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:active,inactive'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $designations = Designation::query()
+            ->when($search !== '', fn ($q) => $q->where('designation_name', 'like', "%{$search}%"))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->orderByDesc('id')
+            ->paginate(50)
+            ->withQueryString();
 
         return view('designation.index', compact('designations'));
     }

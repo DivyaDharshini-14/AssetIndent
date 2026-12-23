@@ -25,6 +25,48 @@
     </div>
 @endif
 
+<div class="card mb-4">
+    <div class="card-header pb-0">
+        <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+        <form method="GET" action="{{ route('approval-templates.index') }}" class="row g-3">
+            <div class="col-md-3">
+                <label class="form-label">Template Name</label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Search template name">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Module</label>
+                <select name="module" class="form-select">
+                    <option value="">All Modules</option>
+                    <option value="indent" @selected(request('module') === 'indent')>Indent</option>
+                    <option value="po" @selected(request('module') === 'po')>Purchase Order</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Category</label>
+                <select name="category_id" class="form-select">
+                    <option value="">All Categories</option>
+                    @foreach ($categories as $cat)
+                        <option value="{{ $cat->id }}" @selected((string) request('category_id') === (string) $cat->id)>{{ $cat->category_name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Status</label>
+                <select name="is_active" class="form-select">
+                    <option value="">All</option>
+                    <option value="1" @selected(request('is_active') === '1')>Active</option>
+                    <option value="0" @selected(request('is_active') === '0')>Disabled</option>
+                </select>
+            </div>
+            <div class="col-md-2 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('approval-templates.index')])
+            </div>
+        </form>
+    </div>
+</div>
+
 @forelse ($templates as $template)
     <div class="card mb-4">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">

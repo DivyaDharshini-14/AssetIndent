@@ -24,14 +24,36 @@ class RfqController extends Controller
         private readonly ReportPdfExportService $pdf,
     ) {}
 
-    public function index()
+    public function index(Request $request)
     {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'string', 'max:50'],
+            'from_date' => ['nullable', 'date'],
+            'to_date' => ['nullable', 'date', 'after_or_equal:from_date'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
         $rfqs = Rfq::with(['purchaseRequisition.indent', 'rfqVendors.vendor', 'selectedQuotation.vendor'])
             ->withCount('quotations')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('rfq_no', 'like', "%{$search}%")
+                        ->orWhereHas('purchaseRequisition', fn ($pr) => $pr->where('pr_no', 'like', "%{$search}%"))
+                        ->orWhereHas('rfqVendors.vendor', fn ($v) => $v->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['from_date'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
+            ->when($filters['to_date'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to))
             ->latest()
-            ->paginate(15);
+            ->paginate(15)
+            ->withQueryString();
 
-        return view('rfqs.index', compact('rfqs'));
+        $statuses = \App\Enums\Procurement\RfqStatus::cases();
+
+        return view('rfqs.index', compact('rfqs', 'statuses'));
     }
 
     public function create(Request $request)

@@ -8,6 +8,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
 use App\Models\BranchLocation;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Http\Requests\Branches\LocationRequest;
 
 class BranchLocationController extends Controller
@@ -15,9 +16,22 @@ class BranchLocationController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'status' => ['nullable', 'in:active,inactive'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
         $grouped = BranchLocation::with('branch.company')
+            ->when($search !== '', fn ($q) => $q->where('location_name', 'like', "%{$search}%"))
+            ->when($filters['branch_id'] ?? null, fn ($q, $branchId) => $q->where('branch_id', $branchId))
+            ->when($filters['company_id'] ?? null, fn ($q, $companyId) => $q->whereHas('branch', fn ($b) => $b->where('company_id', $companyId)))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->orderByDesc('id')
             ->get()
             ->groupBy('location_name')
@@ -36,8 +50,13 @@ class BranchLocationController extends Controller
             ['path' => request()->url(), 'query' => request()->query()]
         );
 
-        return view('branchlocations.index', compact('locations'));
+        $companies = Company::active()->orderBy('name')->get(['id', 'name']);
+        $branches = Branch::query()
+            ->when($filters['company_id'] ?? null, fn ($q, $companyId) => $q->where('company_id', $companyId))
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
+        return view('branchlocations.index', compact('locations', 'companies', 'branches'));
     }
 
     /**

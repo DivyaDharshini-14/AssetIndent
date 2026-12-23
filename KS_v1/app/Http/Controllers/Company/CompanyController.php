@@ -9,9 +9,25 @@ use App\Http\Requests\Companies\CompanyRequest;
 
 class CompanyController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $companies = Company::latest()->paginate(50);
+        $filters = $request->validate([
+            'name' => ['nullable', 'string', 'max:255'],
+            'city' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:active,inactive'],
+        ]);
+
+        $name = trim((string) ($filters['name'] ?? ''));
+        $city = trim((string) ($filters['city'] ?? ''));
+
+        $companies = Company::query()
+            ->when($name !== '', fn ($q) => $q->where('name', 'like', "%{$name}%"))
+            ->when($city !== '', fn ($q) => $q->where('city', 'like', "%{$city}%"))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->latest()
+            ->paginate(50)
+            ->withQueryString();
+
         return view('companies.index', compact('companies'));
     }
 

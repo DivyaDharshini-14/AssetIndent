@@ -43,9 +43,8 @@
                     <option value="Rejected" {{ request('status') === 'Rejected' ? 'selected' : '' }}>Rejected</option>
                 </select>
             </div>
-            <div class="col-md-3 d-flex align-items-end gap-2">
-                <button type="submit" class="btn btn-primary w-100"><i class="bx bx-search me-1"></i> Filter</button>
-                <a href="{{ route('payments.index') }}" class="btn btn-secondary">Reset</a>
+            <div class="col-md-3 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('payments.index')])
             </div>
         </form>
     </div>

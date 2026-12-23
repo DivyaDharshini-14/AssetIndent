@@ -7,6 +7,49 @@
   Users
 </h4>
 
+<div class="card mb-4">
+    <div class="card-header pb-0">
+        <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+        <form method="GET" action="{{ route('employees.index') }}" class="row g-3">
+            <div class="col-md-3">
+                <label class="form-label">Search</label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Name, Emp Code, Email, Mobile">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Company</label>
+                <select name="company_id" class="form-select">
+                    <option value="">All Companies</option>
+                    @foreach ($companies as $company)
+                        <option value="{{ $company->id }}" @selected((string) request('company_id') === (string) $company->id)>{{ $company->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Role</label>
+                <select name="role_id" class="form-select">
+                    <option value="">All Roles</option>
+                    @foreach ($roles as $role)
+                        <option value="{{ $role->id }}" @selected((string) request('role_id') === (string) $role->id)>{{ $role->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Status</label>
+                <select name="employee_status" class="form-select">
+                    <option value="">All</option>
+                    <option value="active" @selected(request('employee_status') === 'active')>Active</option>
+                    <option value="inactive" @selected(request('employee_status') === 'inactive')>Inactive</option>
+                </select>
+            </div>
+            <div class="col-md-2 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('employees.index')])
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header d-flex justify-content-between">
         <h5 class="mb-0">User List</h5>

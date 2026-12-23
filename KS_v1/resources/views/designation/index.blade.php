@@ -7,6 +7,31 @@
   Designations
 </h4>
 
+<div class="card mb-4">
+    <div class="card-header pb-0">
+        <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+        <form method="GET" action="{{ route('designation.index') }}" class="row g-3">
+            <div class="col-md-5">
+                <label class="form-label">Designation Name</label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Search designation">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Status</label>
+                <select name="status" class="form-select">
+                    <option value="">All</option>
+                    <option value="active" @selected(request('status') === 'active')>Active</option>
+                    <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
+                </select>
+            </div>
+            <div class="col-md-4 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('designation.index')])
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
         <div>

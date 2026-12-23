@@ -63,9 +63,8 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-md-3 d-flex flex-wrap gap-2">
-                <button type="submit" class="btn btn-primary">Apply Filter</button>
-                <a href="{{ route('procurement.reports.show', 'payments') }}" class="btn btn-outline-secondary">Reset</a>
+            <div class="col-md-3 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('procurement.reports.show', 'payments')])
             </div>
         </form>
     </div>

@@ -7,6 +7,40 @@
   Asset Type
 </h4>
 
+<div class="card mb-4">
+    <div class="card-header pb-0">
+        <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+        <form method="GET" action="{{ route('asset-types.index') }}" class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Asset Type Name</label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Search asset type name">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Category</label>
+                <select name="category_id" class="form-select">
+                    <option value="">All Categories</option>
+                    @foreach ($categories as $cat)
+                        <option value="{{ $cat->id }}" @selected((string) request('category_id') === (string) $cat->id)>{{ $cat->category_name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Status</label>
+                <select name="status" class="form-select">
+                    <option value="">All</option>
+                    <option value="active" @selected(request('status') === 'active')>Active</option>
+                    <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
+                </select>
+            </div>
+            <div class="col-md-3 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('asset-types.index')])
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header d-flex justify-content-between">
         <h5 class="mb-0">Asset Type List</h5>

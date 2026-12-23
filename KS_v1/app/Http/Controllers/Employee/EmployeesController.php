@@ -10,6 +10,7 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\User;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Permission\Models\Role;
 
@@ -18,15 +19,39 @@ class EmployeesController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $employees = User::with(['designation', 'companies'])
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
+            'role_id' => ['nullable', 'integer', 'exists:roles,id'],
+            'employee_status' => ['nullable', 'in:active,inactive'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $employees = User::with(['designation', 'companies', 'roles'])
             ->where('id', '!=', 1)
             ->where('is_user', 'yes')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('emp_code', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('mobile_number', 'like', "%{$search}%");
+                });
+            })
+            ->when($filters['company_id'] ?? null, fn ($q, $companyId) => $q->whereHas('companies', fn ($c) => $c->where('companies.id', $companyId)))
+            ->when($filters['role_id'] ?? null, fn ($q, $roleId) => $q->whereHas('roles', fn ($r) => $r->where('roles.id', $roleId)))
+            ->when($filters['employee_status'] ?? null, fn ($q, $status) => $q->where('employee_status', $status))
             ->orderByDesc('id')
-            ->paginate(50);
+            ->paginate(50)
+            ->withQueryString();
 
-        return view('employee.index', compact('employees'));
+        $companies = Company::orderBy('name')->get(['id', 'name']);
+        $roles = Role::where('id', '!=', 1)->orderBy('name')->get(['id', 'name']);
+
+        return view('employee.index', compact('employees', 'companies', 'roles'));
     }
 
     /**

@@ -7,6 +7,39 @@
   Departments
 </h4>
 
+<div class="card mb-4">
+    <div class="card-header pb-0">
+        <h5 class="mb-0">Quick Filters</h5>
+    </div>
+    <div class="card-body pt-2">
+        <form method="GET" action="{{ route('department.index') }}" class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Department Name</label>
+                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Search department">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Status</label>
+                <select name="status" class="form-select">
+                    <option value="">All</option>
+                    <option value="active" @selected(request('status') === 'active')>Active</option>
+                    <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Default To Store</label>
+                <select name="is_default_store" class="form-select">
+                    <option value="">All</option>
+                    <option value="1" @selected(request('is_default_store') === '1')>Yes</option>
+                    <option value="0" @selected(request('is_default_store') === '0')>No</option>
+                </select>
+            </div>
+            <div class="col-md-3 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('department.index')])
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
         <div>

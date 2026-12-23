@@ -9,11 +9,19 @@ use Illuminate\Support\Facades\Auth;
 
 class ApprovalDelegationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'is_active' => ['nullable', 'in:1,0'],
+            'from_date' => ['nullable', 'date'],
+            'to_date' => ['nullable', 'date', 'after_or_equal:from_date'],
+        ]);
+
         $user = Auth::user();
         $isAdmin = $this->isAdmin($user);
         $today = ApprovalDelegation::todayDate();
+        $search = trim((string) ($filters['search'] ?? ''));
 
         $delegations = ApprovalDelegation::query()
             ->with(['approver', 'delegate', 'creator'])
@@ -23,10 +31,21 @@ class ApprovalDelegationController extends Controller
                         ->orWhere('delegate_id', $user->id);
                 });
             })
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('reason', 'like', "%{$search}%")
+                        ->orWhereHas('approver', fn ($u) => $u->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('delegate', fn ($u) => $u->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->when(isset($filters['is_active']) && $filters['is_active'] !== '', fn ($q) => $q->where('is_active', $filters['is_active'] === '1'))
+            ->when($filters['from_date'] ?? null, fn ($q, $from) => $q->whereDate('to_date', '>=', $from))
+            ->when($filters['to_date'] ?? null, fn ($q, $to) => $q->whereDate('from_date', '<=', $to))
             ->orderByDesc('is_active')
             ->orderByDesc('from_date')
             ->orderByDesc('id')
-            ->paginate(20);
+            ->paginate(20)
+            ->withQueryString();
 
         $users = User::query()
             ->where('employee_status', 'active')

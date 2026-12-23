@@ -64,19 +64,14 @@
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">Status</label>
-                    <select class="form-select">
+                    <select class="form-select" name="status">
                         <option value="">All</option>
                         <option value="active" {{ request('status') == 'active' ? 'selected' : '' }}>Active</option>
                         <option value="inactive" {{ request('status') == 'inactive' ? 'selected' : '' }}>Inactive</option>
                     </select>
                 </div>
-                <div class="col-md-3 d-flex align-items-end">
-                    <button type="submit" class="btn btn-primary me-2 w-50">
-                        <i class="bx bx-search me-1"></i> Filter
-                    </button>
-                    <a href="{{ route('companies.index') }}" class="btn btn-outline-secondary w-50">
-                        <i class="bx bx-refresh me-1"></i> Reset
-                    </a>
+                <div class="col-md-3 col-12 d-flex align-items-end">
+                    @include('partials.filter-actions', ['resetUrl' => route('companies.index')])
                 </div>
             </form>
         </div>

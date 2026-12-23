@@ -13,9 +13,21 @@ class BrandController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $brands = Brand::orderByDesc('id')->paginate(50);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:active,inactive'],
+        ]);
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $brands = Brand::query()
+            ->when($search !== '', fn ($q) => $q->where('brand_name', 'like', "%{$search}%"))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->orderByDesc('id')
+            ->paginate(50)
+            ->withQueryString();
 
         return view('brands.index', compact('brands'));
     }

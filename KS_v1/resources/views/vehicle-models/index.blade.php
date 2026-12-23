@@ -64,10 +64,8 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="col-md-2">
-                    <button type="submit" class="btn btn-primary w-100">
-                        <i class="bx bx-filter-alt"></i> Filter
-                    </button>
+                <div class="col-md-3 col-12 d-flex align-items-end">
+                    @include('partials.filter-actions', ['resetUrl' => route('vehicle-models.index')])
                 </div>
             </form>
         </div>

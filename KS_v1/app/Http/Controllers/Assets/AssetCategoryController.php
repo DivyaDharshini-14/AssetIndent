@@ -12,11 +12,22 @@ class AssetCategoryController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $categories=AssetCategory::WhereNULL('parent_id')->OrderBy('id','DESC')->get();
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:active,inactive'],
+        ]);
 
-        return view('assets.categories.index',compact('categories'));
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $categories = AssetCategory::whereNull('parent_id')
+            ->when($search !== '', fn ($q) => $q->where('category_name', 'like', "%{$search}%"))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->orderBy('id', 'DESC')
+            ->get();
+
+        return view('assets.categories.index', compact('categories'));
     }
 
     /**

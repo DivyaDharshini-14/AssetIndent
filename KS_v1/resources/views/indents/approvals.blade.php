@@ -67,9 +67,8 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-md-3">
-                <button class="btn btn-primary" type="submit">Filter</button>
-                <a class="btn btn-outline-secondary" href="{{ route('indents.approvals') }}">Reset</a>
+            <div class="col-md-3 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('indents.approvals')])
             </div>
         </form>
     </div>

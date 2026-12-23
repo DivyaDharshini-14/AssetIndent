@@ -45,9 +45,8 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-md-4 d-flex align-items-end">
-                <button type="submit" class="btn btn-primary me-2"><i class="bx bx-filter-alt me-1"></i> Filter</button>
-                <a href="{{ route('quality-inspections.index') }}" class="btn btn-outline-secondary">Reset</a>
+            <div class="col-md-4 col-12 d-flex align-items-end">
+                @include('partials.filter-actions', ['resetUrl' => route('quality-inspections.index')])
             </div>
         </form>
     </div>
